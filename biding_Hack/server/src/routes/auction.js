@@ -7,8 +7,15 @@ import { Team } from '../models/Team.js';
 import {
   placeBidAtomic,
   ignoreLotAtomic,
+  computeLotEligibility,
   AuctionError,
 } from '../services/auctionTransactions.js';
+import {
+  getQueueSnapshot,
+  emitBidUpdated,
+  emitLotIgnored,
+} from '../services/auctionBroadcaster.js';
+import { getSlabForBid, SLAB_PRESETS } from '../utils/bidSlabs.js';
 
 const router = express.Router();
 
@@ -18,27 +25,42 @@ router.get('/state', async (req, res) => {
   try {
     const [config, activeLot, problems, team] = await Promise.all([
       getOrCreateConfig(),
-      Problem.findOne({ status: 'LIVE' }).lean(),
-      Problem.find()
-        .select('problemId statement status order currentBid leadingTeamId leadingTeamName winningTeamId winningTeamName winningBid')
-        .sort({ order: 1, createdAt: 1 })
-        .lean(),
+      Problem.findOne({ status: { $in: ['LIVE', 'AWAITING_CONFIRMATION'] } }).lean(),
+      getQueueSnapshot(),
       Team.findOne({ teamId: req.user.teamId })
-        .populate('wonProblems', 'problemId statement winningBid')
+        .populate('wonProblems', 'problemId statement winningBid domainTag')
         .exec(),
     ]);
 
-    const bidHistory = activeLot
-      ? await BidLog.find({ problem: activeLot._id }).sort({ createdAt: -1 }).limit(50).lean()
-      : [];
+    const [bidHistory, eligibility] = await Promise.all([
+      activeLot
+        ? BidLog.find({ problem: activeLot._id, undone: false })
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .lean()
+        : Promise.resolve([]),
+      activeLot
+        ? computeLotEligibility(activeLot, config)
+        : Promise.resolve(null),
+    ]);
+
+    const activeSlab = activeLot ? getSlabForBid(activeLot.currentBid || config.baseBidAmount, config) : null;
 
     return res.json({
       serverNow: Date.now(),
       config,
+      slabPresets: Object.values(SLAB_PRESETS),
       activeLot,
+      activeSlab,
+      eligibility,
       bidHistory,
       problems,
       user: team ? team.toSafeProfile() : null,
+      presence: req.app.get('io')?.getPresencePayload?.() || {
+        onlineTeamCount: 0,
+        onlineTeamIds: [],
+        totalSockets: 0,
+      },
     });
   } catch (err) {
     console.error('[AUCTION] State error:', err);
@@ -50,22 +72,7 @@ router.post('/bid', requireRole('PARTICIPANT'), async (req, res) => {
   try {
     const { problemId } = req.body || {};
     const result = await placeBidAtomic({ teamId: req.user.teamId, problemId });
-
-    const io = req.app.get('io');
-    io?.emit('lot:bid_updated', {
-      lot: result.lot,
-      bidLog: result.bidLog,
-      serverNow: Date.now(),
-    });
-    io?.to(`team:${result.updatedTeam.teamId}`).emit('team:wallet_updated', {
-      team: result.updatedTeam,
-    });
-    if (result.previousLeader) {
-      io?.to(`team:${result.previousLeader.teamId}`).emit('team:wallet_updated', {
-        team: result.previousLeader,
-      });
-    }
-
+    emitBidUpdated(req.app.get('io'), result);
     return res.json(result);
   } catch (err) {
     if (err instanceof AuctionError) {
@@ -80,13 +87,7 @@ router.post('/ignore', requireRole('PARTICIPANT'), async (req, res) => {
   try {
     const { problemId } = req.body || {};
     const result = await ignoreLotAtomic({ teamId: req.user.teamId, problemId });
-
-    const io = req.app.get('io');
-    io?.to(`team:${req.user.teamId}`).emit('lot:ignored', {
-      problemId: result.lot.problemId,
-      ignoredTeams: result.lot.ignoredTeams,
-    });
-
+    emitLotIgnored(req.app.get('io'), result);
     return res.json(result);
   } catch (err) {
     if (err instanceof AuctionError) {

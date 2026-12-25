@@ -31,12 +31,21 @@ const bidLogSchema = new mongoose.Schema(
       required: true,
       min: 1,
     },
+    incrementUsed: {
+      type: Number,
+      default: 0,
+    },
+    undone: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
   },
   {
     timestamps: { createdAt: true, updatedAt: false },
   }
 );
 
-bidLogSchema.index({ problem: 1, createdAt: -1 });
+bidLogSchema.index({ problem: 1, undone: 1, createdAt: -1 });
 
 export const BidLog = mongoose.model('BidLog', bidLogSchema);

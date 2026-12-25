@@ -13,6 +13,16 @@ const problemSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    domainTag: {
+      type: String,
+      default: 'General',
+      trim: true,
+    },
+    baseBidOverride: {
+      type: Number,
+      default: null,
+      min: 1,
+    },
     order: {
       type: Number,
       default: 0,
@@ -20,9 +30,13 @@ const problemSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['PENDING', 'LIVE', 'SOLD', 'UNSOLD'],
+      enum: ['PENDING', 'LIVE', 'AWAITING_CONFIRMATION', 'SOLD', 'UNSOLD'],
       default: 'PENDING',
       index: true,
+    },
+    roundNumber: {
+      type: Number,
+      default: 1,
     },
     currentBid: {
       type: Number,

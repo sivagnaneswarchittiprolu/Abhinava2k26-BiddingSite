@@ -3,7 +3,8 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import { connectDB } from './config/db.js';
+import mongoose from 'mongoose';
+import { connectDB, pingDB } from './config/db.js';
 import authRoutes from './routes/auth.js';
 import masterRoutes from './routes/master.js';
 import auctionRoutes from './routes/auction.js';
@@ -17,7 +18,6 @@ const ALLOWED_ORIGINS = RAW_ORIGINS.split(',')
 
 const corsOptions = {
   origin(origin, callback) {
-    // Allow non-browser requests (curl, health checks) or matching origins
     if (!origin) return callback(null, true);
     const normalized = origin.replace(/\/+$/, '');
     if (ALLOWED_ORIGINS.includes('*') || ALLOWED_ORIGINS.includes(normalized)) {
@@ -31,9 +31,10 @@ const corsOptions = {
 };
 
 const MONGODB_URI =
-  process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/hackathon_bidding?replicaSet=rs0';
+  process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/abhinava_hackbid?replicaSet=rs0';
 
 const app = express();
+app.set('trust proxy', 1);
 const httpServer = http.createServer(app);
 
 app.use(cors(corsOptions));
@@ -41,27 +42,56 @@ app.options('*', cors(corsOptions));
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(express.json({ limit: '5mb' }));
 
+// Liveness & readiness probes
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, timestamp: Date.now() });
+  res.json({ ok: true, service: 'abhinava-hackbid', timestamp: Date.now() });
+});
+
+app.get('/api/health/ready', async (_req, res) => {
+  const dbOk = await pingDB();
+  res.status(dbOk ? 200 : 503).json({
+    ok: dbOk,
+    db: dbOk ? 'connected' : 'disconnected',
+    timestamp: Date.now(),
+  });
 });
 
 app.use('/api/auth', authRoutes);
 app.use('/api/master', masterRoutes);
 app.use('/api/auction', auctionRoutes);
 
-// Global error handler (including Multer errors)
+// Global error handler (preserves real HTTP status codes)
 app.use((err, _req, res, _next) => {
   console.error('[SERVER] Unhandled error:', err);
-  res.status(400).json({ error: err.message || 'Request failed.' });
+  const status = err.statusCode || err.status || (err.name === 'MulterError' ? 400 : 500);
+  res.status(status).json({ error: err.message || 'Internal server error.' });
 });
+
+let ioInstance = null;
+
+async function shutdown(signal) {
+  console.log(`[SERVER] Received ${signal}. Shutting down gracefully...`);
+  try {
+    if (ioInstance?.cleanup) await ioInstance.cleanup();
+    await new Promise((resolve) => httpServer.close(resolve));
+    await mongoose.disconnect();
+    process.exit(0);
+  } catch (err) {
+    console.error('[SERVER] Error during shutdown:', err);
+    process.exit(1);
+  }
+}
 
 async function bootstrap() {
   await connectDB(MONGODB_URI);
-  const io = initSocketServer(httpServer, corsOptions);
-  app.set('io', io);
+  ioInstance = await initSocketServer(httpServer, corsOptions);
+  app.set('io', ioInstance);
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 
   httpServer.listen(PORT, () => {
-    console.log(`[SERVER] Hackathon Bidding Server running on http://localhost:${PORT}`);
+    console.log(`[SERVER] Abhinava HackBid Server running on http://localhost:${PORT}`);
   });
 }
 

@@ -1,0 +1,23 @@
+# Replace {$DOMAIN} with your real subdomain (e.g. bid.iste.vishnu.edu.in)
+# Caddy automatically provisions & renews free Let's Encrypt HTTPS certificates.
+{$DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Security headers
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# Proxy REST API & Socket.IO (WebSocket upgrade handled automatically by Caddy)
+	@backend path /api/* /socket.io/*
+	handle @backend {
+		reverse_proxy server:5000
+	}
+
+	# Everything else goes to the built React SPA served by Nginx
+	handle {
+		reverse_proxy client:80
+	}
+}

@@ -1,0 +1,114 @@
+name: Deploy to AWS EC2
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type 'deploy' to confirm production rollout"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Tests & Build
+    if: github.event.inputs.confirm == 'deploy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Server syntax check & tests
+        working-directory: biding_Hack/server
+        run: |
+          npm ci
+          find src -name '*.js' -print0 | xargs -0 -n1 node --check
+          npm test
+
+      - name: Client build check
+        working-directory: biding_Hack/client
+        run: |
+          npm ci
+          npm run build
+
+  deploy:
+    name: Roll Out to EC2
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "::error::Missing required GitHub Secrets: EC2_HOST, EC2_USER, and/or EC2_SSH_KEY"
+            exit 1
+          fi
+
+      - name: Package clean application bundle
+        run: |
+          tar \
+            --exclude='node_modules' \
+            --exclude='dist' \
+            --exclude='.env' \
+            --exclude='seed-credentials.csv' \
+            -czf hackbid-app.tar.gz \
+            biding_Hack
+
+      - name: Upload bundle & rebuild containers on EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 600 /dev/null /tmp/deploy_key
+          printf '%s\n' "$EC2_SSH_KEY" > /tmp/deploy_key
+
+          scp -i /tmp/deploy_key -o StrictHostKeyChecking=accept-new \
+            hackbid-app.tar.gz "$EC2_USER@$EC2_HOST:/home/$EC2_USER/hackbid-app.tar.gz"
+
+          ssh -i /tmp/deploy_key -o StrictHostKeyChecking=accept-new \
+            "$EC2_USER@$EC2_HOST" 'bash -s' <<'EOF'
+            set -euo pipefail
+            mkdir -p /home/ubuntu/app
+            if [ -f /home/ubuntu/app/biding_Hack/.env ]; then
+              cp /home/ubuntu/app/biding_Hack/.env /tmp/hackbid.env.bak
+            fi
+            rm -rf /home/ubuntu/app/biding_Hack
+            tar -xzf /home/ubuntu/hackbid-app.tar.gz -C /home/ubuntu/app
+            if [ -f /tmp/hackbid.env.bak ]; then
+              mv /tmp/hackbid.env.bak /home/ubuntu/app/biding_Hack/.env
+              chmod 600 /home/ubuntu/app/biding_Hack/.env
+            fi
+            cd /home/ubuntu/app/biding_Hack
+            sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build server client
+
+            for i in $(seq 1 30); do
+              if sudo docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T server wget -qO- http://127.0.0.1:5000/api/health/ready >/dev/null 2>&1; then
+                echo "Server ready!"
+                exit 0
+              fi
+              sleep 2
+            done
+            echo "Server failed readiness check!" >&2
+            exit 1
+          EOF
+
+          rm -f /tmp/deploy_key

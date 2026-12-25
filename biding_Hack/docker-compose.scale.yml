@@ -1,0 +1,19 @@
+# Optional overlay enabling Redis for horizontal scaling (>1 server container)
+# Usage: docker compose -f docker-compose.yml -f docker-compose.scale.yml up --build
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  server:
+    environment:
+      REDIS_URL: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy

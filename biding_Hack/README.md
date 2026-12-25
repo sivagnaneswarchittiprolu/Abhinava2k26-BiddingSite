@@ -1,35 +1,12 @@
-# HackBid Live — Real-Time Hackathon Problem Statement Bidding
+# Abhinava × HackBid
 
-Real-time auction platform supporting **1 Master Admin** and **100 concurrent Participant Teams** built with **React (Vite + Tailwind CSS)**, **Node.js**, **Express**, **Socket.IO**, and **MongoDB (Mongoose)**.
+For full documentation, architecture diagrams, IPL bid slabs, CI/CD workflows, and AWS deployment instructions, see the **[root README.md](../README.md)** and **[DEPLOY_GUIDE.md](./DEPLOY_GUIDE.md)**.
 
-## Prerequisites
-- **Node.js 18+** (tested on Node 23.4)
-- **MongoDB 6+ configured as a Replica Set** (required for atomic `mongoose.startSession()` multi-document transactions when locking/unlocking team budgets).
-  - For local dev: start `mongod --replSet rs0` and run `rs.initiate()` in `mongosh`.
-
-## Quick Start
-
-### 1. Server Setup & 100-Team Seeder
+## Quick Docker Start
 ```bash
-cd server
-cp .env.example .env
-npm install
-npm run seed
+docker compose up -d --build
+docker compose exec server npm run seed
 ```
-`npm run seed` creates:
-- 1 Master Admin (`MASTER` / `MASTER-ADMIN-2026` or `MASTER_PASSCODE` from `.env`)
-- 100 Participant Teams (`TEAM_001` to `TEAM_100`) with unique team names & passcodes
-- `server/seed-credentials.csv` for distributing credentials to teams
-
-Start the server:
-```bash
-npm run dev
-```
-
-### 2. Client Setup
-```bash
-cd client
-npm install
-npm run dev
-```
-Open `http://localhost:5173`.
+- App: `http://localhost:8080`
+- Stage View: `http://localhost:8080/stage`
+- Readiness: `http://localhost:8080/api/health/ready`

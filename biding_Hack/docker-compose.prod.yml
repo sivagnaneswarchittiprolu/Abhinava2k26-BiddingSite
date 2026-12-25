@@ -1,0 +1,51 @@
+# Least-cost, high-performance single-VM production overlay with automatic HTTPS via Caddy.
+# Usage on your server:
+#   DOMAIN=bid.iste.vishnu.edu.in JWT_SECRET=$(openssl rand -hex 32) \
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN to your subdomain (e.g. bid.iste.vishnu.edu.in)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - client
+      - server
+
+  mongo:
+    # Tune WiredTiger cache so MongoDB + Node + Caddy fit comfortably on a 2 GB RAM VM
+    command: ["--replSet", "rs0", "--bind_ip_all", "--wiredTigerCacheSizeGB", "0.5"]
+    deploy:
+      resources:
+        limits:
+          memory: 900M
+
+  server:
+    # Do not expose port 5000 publicly in prod — Caddy routes /api and /socket.io internally
+    ports: !reset []
+    environment:
+      NODE_ENV: production
+      CLIENT_ORIGIN: https://${DOMAIN}
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  client:
+    ports: !reset []
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  caddy_data:
+  caddy_config:

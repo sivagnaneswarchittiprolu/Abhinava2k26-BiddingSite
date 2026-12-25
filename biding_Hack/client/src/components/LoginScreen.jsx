@@ -1,10 +1,20 @@
 import { useState } from 'react';
-import { Lock, Terminal, ArrowRight, AlertCircle } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, AlertCircle } from 'lucide-react';
 import { apiRequest } from '../lib/api';
+import BrandMark from './BrandMark';
+
+const SLAB_PREVIEW = [
+  { range: '500 – 999', step: '+50' },
+  { range: '1,000 – 2,499', step: '+100' },
+  { range: '2,500 – 4,999', step: '+250' },
+  { range: '5,000 – 7,999', step: '+500' },
+  { range: '8,000+', step: '+1,000' },
+];
 
 export default function LoginScreen({ onSuccess }) {
   const [teamId, setTeamId] = useState('');
   const [passcode, setPasscode] = useState('');
+  const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -19,84 +29,162 @@ export default function LoginScreen({ onSuccess }) {
       });
       onSuccess(data.token, data.user);
     } catch (err) {
-      setError(err.message || 'Authentication failed.');
+      setError(err.message || 'Invalid credentials.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-950 px-4 py-12">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/90 p-8 shadow-2xl">
-        <div className="mb-8 flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
-            <Terminal className="h-6 w-6" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold tracking-tight text-white">HackBid Live</h1>
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Problem Statement Auction
+    <div className="min-h-screen grid lg:grid-cols-12 bg-canvas">
+      {/* Left Editorial Poster Column */}
+      <aside className="hidden lg:flex lg:col-span-7 flex-col justify-between p-12 xl:p-16 border-r border-line bg-well">
+        <div className="flex items-center gap-3">
+          <BrandMark size={30} />
+          <div className="leading-tight">
+            <p className="font-display text-sm font-semibold tracking-tight text-ink">
+              Abhinava
             </p>
+            <p className="text-xs text-muted">ISTE Student Chapter · VIT Bhimavaram</p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div>
-            <label htmlFor="teamId" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-              Team ID / Admin ID
-            </label>
-            <input
-              id="teamId"
-              type="text"
-              required
-              autoComplete="username"
-              placeholder="TEAM_001 or MASTER"
-              value={teamId}
-              onChange={(e) => setTeamId(e.target.value.toUpperCase())}
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 text-sm font-mono text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
-            />
+        <div className="max-w-xl space-y-8">
+          <div className="space-y-4">
+            <p className="font-mono text-xs uppercase tracking-[0.18em] text-brass">
+              Live Auction Desk
+            </p>
+            <h1 className="font-display text-5xl xl:text-[56px] font-semibold leading-[1.06] tracking-[-0.025em] text-ink">
+              Claim the problem worth building.
+            </h1>
+            <p className="text-base text-muted leading-relaxed max-w-md">
+              Every verified team starts with a <span className="text-ink font-medium font-mono">10,000</span> credit purse. Bid strategically across a single live round and win up to <span className="text-ink font-medium">2 problem statements</span>.
+            </p>
           </div>
 
-          <div>
-            <label htmlFor="passcode" className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2">
-              Access Passcode
-            </label>
-            <div className="relative">
+          {/* Minimal IPL Slab Strip */}
+          <div className="pt-6 border-t border-line space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-muted">Bid increment ladder</p>
+              <p className="font-mono text-xs text-subtle">Opening bid 500</p>
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              {SLAB_PREVIEW.map((s) => (
+                <div
+                  key={s.range}
+                  className="rounded-lg border border-line bg-surface/60 px-3 py-2.5"
+                >
+                  <p className="font-mono text-sm font-semibold text-brass tabular-nums">{s.step}</p>
+                  <p className="font-mono text-[10px] text-subtle mt-0.5 tabular-nums">{s.range}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-8 text-xs text-subtle">
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-ink">01</span>
+            <span>Verify at desk</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-ink">02</span>
+            <span>Bid in real time</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-ink">03</span>
+            <span>Win max 2 statements</span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Right Sign-In Desk */}
+      <main className="lg:col-span-5 flex flex-col justify-center px-6 py-12 sm:px-12 xl:px-16">
+        <div className="w-full max-w-sm mx-auto space-y-8">
+          {/* Mobile Brand Header */}
+          <div className="flex items-center gap-3 lg:hidden">
+            <BrandMark size={28} />
+            <div>
+              <p className="font-display text-sm font-semibold text-ink">Abhinava Auction</p>
+              <p className="text-xs text-muted">ISTE · VIT Bhimavaram</p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <h2 className="font-display text-2xl font-semibold tracking-tight text-ink">
+              Sign in to arena
+            </h2>
+            <p className="text-sm text-muted">
+              Enter the credentials issued at the registration desk.
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="teamId" className="block text-xs font-medium text-muted">
+                Team or Role ID
+              </label>
               <input
-                id="passcode"
-                type="password"
+                id="teamId"
+                type="text"
                 required
-                autoComplete="current-password"
-                placeholder="Enter issued passcode"
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-4 py-3 pr-10 text-sm font-mono text-white placeholder-slate-500 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/20"
+                autoFocus
+                autoComplete="username"
+                placeholder="TEAM_001"
+                value={teamId}
+                onChange={(e) => setTeamId(e.target.value.toUpperCase())}
+                className="input-field w-full px-3.5 py-2.5 text-sm font-mono tracking-wide"
               />
-              <Lock className="absolute right-3.5 top-3.5 h-4 w-4 text-slate-500" />
             </div>
-          </div>
 
-          {error && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-rose-400" />
-              <span>{error}</span>
+            <div className="space-y-1.5">
+              <label htmlFor="passcode" className="block text-xs font-medium text-muted">
+                Passcode
+              </label>
+              <div className="relative">
+                <input
+                  id="passcode"
+                  type={showPass ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  value={passcode}
+                  onChange={(e) => setPasscode(e.target.value)}
+                  className="input-field w-full px-3.5 py-2.5 pr-10 text-sm font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute right-3 top-2.5 text-subtle hover:text-ink transition"
+                  aria-label="Toggle passcode visibility"
+                >
+                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
-          )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-500 px-4 py-3 text-sm font-bold text-slate-950 transition hover:bg-cyan-400 disabled:opacity-50"
-          >
-            <span>{loading ? 'Authenticating...' : 'Enter Auction Room'}</span>
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </form>
+            {error && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-signal-red/30 bg-signal-redDim px-3.5 py-2.5 text-xs text-red-200 leading-relaxed">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-signal-red" />
+                <span>{error}</span>
+              </div>
+            )}
 
-        <p className="mt-6 text-center text-xs text-slate-500">
-          Pre-seeded credentials only. Contact organizers if your team passcode is missing.
-        </p>
-      </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn-brass mt-2 flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm"
+            >
+              <span>{loading ? 'Signing in…' : 'Enter arena'}</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </form>
+
+          <p className="pt-4 border-t border-line text-xs text-subtle leading-relaxed">
+            Unverified teams cannot enter. Visit the ISTE check-in desk if your passcode is missing or pending verification.
+          </p>
+        </div>
+      </main>
     </div>
   );
 }

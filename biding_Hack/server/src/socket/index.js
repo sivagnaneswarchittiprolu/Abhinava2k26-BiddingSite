@@ -1,19 +1,84 @@
 import { Server } from 'socket.io';
-import { verifyToken } from '../middleware/auth.js';
+import { verifyToken, normalizeRole, ADMIN_ROLES, DISPLAY_ROLES } from '../middleware/auth.js';
 import { Problem } from '../models/Problem.js';
+import { getOrCreateConfig } from '../models/AuctionConfig.js';
 import {
   placeBidAtomic,
   ignoreLotAtomic,
   closeLotAtomic,
+  pushNextLotAtomic,
+  computeLotEligibility,
   AuctionError,
 } from '../services/auctionTransactions.js';
+import {
+  emitBidUpdated,
+  emitLotIgnored,
+  emitLotAwaitingConfirmation,
+  emitLotClosed,
+  emitLotLive,
+} from '../services/auctionBroadcaster.js';
 
-export function initSocketServer(httpServer, corsOptions) {
+// Per-team short cooldown to stop rapid double-clicks / spam scripts
+const BID_COOLDOWN_MS = 350;
+const lastActionAtByTeam = new Map();
+
+function checkTeamCooldown(teamId) {
+  const now = Date.now();
+  const prev = lastActionAtByTeam.get(teamId) || 0;
+  if (now - prev < BID_COOLDOWN_MS) return false;
+  lastActionAtByTeam.set(teamId, now);
+  return true;
+}
+
+async function attachRedisAdapterIfConfigured(io) {
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) return null;
+
+  try {
+    const [{ createAdapter }, { createClient }] = await Promise.all([
+      import('@socket.io/redis-adapter'),
+      import('redis'),
+    ]);
+    const pubClient = createClient({ url: redisUrl });
+    const subClient = pubClient.duplicate();
+    await Promise.all([pubClient.connect(), subClient.connect()]);
+    io.adapter(createAdapter(pubClient, subClient));
+    console.log('[SOCKET] Redis adapter attached for multi-instance scaling.');
+    return { pubClient, subClient };
+  } catch (err) {
+    console.warn('[SOCKET] REDIS_URL set but adapter unavailable:', err.message);
+    return null;
+  }
+}
+
+export async function initSocketServer(httpServer, corsOptions) {
   const io = new Server(httpServer, {
     cors: corsOptions,
     pingTimeout: 20000,
     pingInterval: 10000,
   });
+
+  const redisClients = await attachRedisAdapterIfConfigured(io);
+
+  // Track online participant teams (unique teamIds across multi-tab connections)
+  const socketsByTeam = new Map();
+
+  function getPresencePayload() {
+    const onlineTeamIds = [...socketsByTeam.entries()]
+      .filter(([, count]) => count > 0)
+      .map(([tid]) => tid);
+    return {
+      onlineTeamCount: onlineTeamIds.length,
+      onlineTeamIds,
+      totalSockets: io.engine.clientsCount || 0,
+    };
+  }
+
+  function broadcastPresence() {
+    io.to('role:ADMIN').to('role:DISPLAY').emit('presence:updated', getPresencePayload());
+  }
+
+  io.getPresencePayload = getPresencePayload;
 
   // JWT Socket Authentication
   io.use((socket, next) => {
@@ -23,7 +88,11 @@ export function initSocketServer(httpServer, corsOptions) {
     }
     try {
       const decoded = verifyToken(token);
-      socket.user = { role: decoded.role, teamId: decoded.teamId };
+      socket.user = {
+        role: decoded.role,
+        normalizedRole: normalizeRole(decoded.role),
+        teamId: decoded.teamId,
+      };
       return next();
     } catch {
       return next(new Error('Unauthorized: invalid token'));
@@ -31,34 +100,59 @@ export function initSocketServer(httpServer, corsOptions) {
   });
 
   io.on('connection', (socket) => {
-    const { role, teamId } = socket.user;
+    const { role, normalizedRole, teamId } = socket.user;
     socket.join(`role:${role}`);
+    socket.join(`role:${normalizedRole}`);
     socket.join(`team:${teamId}`);
 
+    if (ADMIN_ROLES.has(role) || ADMIN_ROLES.has(normalizedRole)) {
+      socket.join('role:ADMIN');
+    }
+    if (DISPLAY_ROLES.has(role) || DISPLAY_ROLES.has(normalizedRole)) {
+      socket.join('role:DISPLAY');
+    }
+
+    if (normalizedRole === 'PARTICIPANT') {
+      socketsByTeam.set(teamId, (socketsByTeam.get(teamId) || 0) + 1);
+      broadcastPresence();
+    } else if (ADMIN_ROLES.has(normalizedRole) || normalizedRole === 'DISPLAY') {
+      socket.emit('presence:updated', getPresencePayload());
+    }
+
     socket.on('bid:place', async (payload = {}, ack) => {
-      if (role !== 'PARTICIPANT') {
+      if (normalizedRole !== 'PARTICIPANT') {
         return ack?.({ ok: false, error: 'Only participants can place bids.' });
       }
+      if (!checkTeamCooldown(teamId)) {
+        return ack?.({ ok: false, error: 'Too fast! Wait a moment before bidding again.', code: 'RATE_LIMITED' });
+      }
+
       try {
         const result = await placeBidAtomic({
           teamId,
           problemId: payload?.problemId,
         });
 
-        io.emit('lot:bid_updated', {
-          lot: result.lot,
-          bidLog: result.bidLog,
-          serverNow: Date.now(),
-        });
+        emitBidUpdated(io, result);
 
-        io.to(`team:${result.updatedTeam.teamId}`).emit('team:wallet_updated', {
-          team: result.updatedTeam,
-        });
-
-        if (result.previousLeader) {
-          io.to(`team:${result.previousLeader.teamId}`).emit('team:wallet_updated', {
-            team: result.previousLeader,
-          });
+        // If nobody else can bid (remaining eligible bidders == 0), accelerate close to 3s
+        if (result.eligibility?.eligibleCount === 0) {
+          const config = await getOrCreateConfig();
+          if (config.autoCloseOnAllIgnored) {
+            const graceEndsAt = new Date(Date.now() + 3000);
+            if (!result.lot.endsAt || new Date(result.lot.endsAt).getTime() > graceEndsAt.getTime()) {
+              await Problem.updateOne(
+                { _id: result.lot._id, status: 'LIVE' },
+                { $set: { endsAt: graceEndsAt } }
+              );
+              io.emit('lot:closing_soon', {
+                problemId: result.lot.problemId,
+                reason: 'NO_MORE_ELIGIBLE_BIDDERS',
+                endsAt: graceEndsAt,
+                serverNow: Date.now(),
+              });
+            }
+          }
         }
 
         return ack?.({ ok: true, lot: result.lot });
@@ -72,7 +166,7 @@ export function initSocketServer(httpServer, corsOptions) {
     });
 
     socket.on('lot:ignore', async (payload = {}, ack) => {
-      if (role !== 'PARTICIPANT') {
+      if (normalizedRole !== 'PARTICIPANT') {
         return ack?.({ ok: false, error: 'Only participants can ignore a lot.' });
       }
       try {
@@ -81,10 +175,27 @@ export function initSocketServer(httpServer, corsOptions) {
           problemId: payload?.problemId,
         });
 
-        io.to(`team:${teamId}`).emit('lot:ignored', {
-          problemId: result.lot.problemId,
-          ignoredTeams: result.lot.ignoredTeams,
-        });
+        emitLotIgnored(io, result);
+
+        // Check early auto-close when every eligible team has passed
+        if (result.eligibility?.eligibleCount === 0) {
+          const config = await getOrCreateConfig();
+          if (config.autoCloseOnAllIgnored && !result.lot.isPaused) {
+            const graceEndsAt = new Date(Date.now() + 3000);
+            if (!result.lot.endsAt || new Date(result.lot.endsAt).getTime() > graceEndsAt.getTime()) {
+              await Problem.updateOne(
+                { _id: result.lot._id, status: 'LIVE' },
+                { $set: { endsAt: graceEndsAt } }
+              );
+              io.emit('lot:closing_soon', {
+                problemId: result.lot.problemId,
+                reason: 'ALL_ELIGIBLE_IGNORED',
+                endsAt: graceEndsAt,
+                serverNow: Date.now(),
+              });
+            }
+          }
+        }
 
         return ack?.({ ok: true, problemId: result.lot.problemId });
       } catch (err) {
@@ -95,57 +206,102 @@ export function initSocketServer(httpServer, corsOptions) {
         return ack?.({ ok: false, error: 'Server error ignoring lot.' });
       }
     });
+
+    socket.on('disconnect', () => {
+      if (normalizedRole === 'PARTICIPANT') {
+        const nextCount = Math.max(0, (socketsByTeam.get(teamId) || 1) - 1);
+        if (nextCount === 0) socketsByTeam.delete(teamId);
+        else socketsByTeam.set(teamId, nextCount);
+        broadcastPresence();
+      }
+    });
   });
 
-  // Server-Authoritative Countdown Loop (checks expiry every 500ms, syncs every 1000ms)
+  // Server-Authoritative Countdown + Auto-Pilot Loop (every 500ms, timer sync every 1000ms)
   let tickCount = 0;
-  let closingInFlight = false;
+  let busyTick = false;
 
   const timerInterval = setInterval(async () => {
     tickCount += 1;
+    if (busyTick) return;
+    busyTick = true;
+
     try {
-      const liveLot = await Problem.findOne({ status: 'LIVE' })
-        .select('problemId endsAt isPaused remainingMsOnPause')
+      const activeLot = await Problem.findOne({ status: { $in: ['LIVE', 'AWAITING_CONFIRMATION'] } })
+        .select('problemId status endsAt isPaused remainingMsOnPause leadingTeamId currentBid ignoredTeams')
         .lean();
 
-      if (!liveLot) return;
+      if (activeLot) {
+        if (activeLot.status === 'AWAITING_CONFIRMATION') {
+          // Wait quietly for the auctioneer to confirm sold / resume / mark unsold
+          return;
+        }
 
-      if (!liveLot.isPaused && liveLot.endsAt && new Date(liveLot.endsAt).getTime() <= Date.now()) {
-        if (closingInFlight) return;
-        closingInFlight = true;
-        try {
-          const result = await closeLotAtomic({ problemId: liveLot.problemId, force: false });
-          if (result.closed) {
-            const allProblems = await Problem.find().sort({ order: 1, createdAt: 1 }).lean();
-            io.emit('lot:closed', { lot: result.lot });
-            io.emit('queue:updated', { problems: allProblems });
-            if (result.winningTeam) {
-              io.to(`team:${result.winningTeam.teamId}`).emit('team:wallet_updated', {
-                team: result.winningTeam,
-              });
-            }
+        const now = Date.now();
+        if (!activeLot.isPaused && activeLot.endsAt && new Date(activeLot.endsAt).getTime() <= now) {
+          const result = await closeLotAtomic({ problemId: activeLot.problemId, force: false });
+          if (result.awaitingConfirmation) {
+            await emitLotAwaitingConfirmation(io, result);
+          } else if (result.closed) {
+            await emitLotClosed(io, result);
           }
-        } finally {
-          closingInFlight = false;
+          return;
+        }
+
+        if (tickCount % 2 === 0) {
+          io.emit('timer:sync', {
+            problemId: activeLot.problemId,
+            serverNow: now,
+            endsAt: activeLot.endsAt,
+            isPaused: activeLot.isPaused,
+            remainingMsOnPause: activeLot.remainingMsOnPause,
+          });
         }
         return;
       }
 
-      if (tickCount % 2 === 0) {
-        io.emit('timer:sync', {
-          problemId: liveLot.problemId,
-          serverNow: Date.now(),
-          endsAt: liveLot.endsAt,
-          isPaused: liveLot.isPaused,
-          remainingMsOnPause: liveLot.remainingMsOnPause,
-        });
+      // No LIVE lot: check Auto-Pilot inter-lot countdown
+      const config = await getOrCreateConfig();
+      if (config.autoPilotEnabled && config.nextLotAt) {
+        const now = Date.now();
+        const nextMs = new Date(config.nextLotAt).getTime();
+        if (nextMs <= now) {
+          try {
+            const pushed = await pushNextLotAtomic();
+            await emitLotLive(io, pushed);
+          } catch (err) {
+            // Queue empty or race -> clear nextLotAt cleanly
+            config.nextLotAt = null;
+            await config.save();
+            if (err.code !== 'LOT_ALREADY_LIVE') {
+              io.to('role:ADMIN').emit('config:updated', { config: config.toObject() });
+            }
+          }
+        } else if (tickCount % 2 === 0) {
+          io.emit('autopilot:tick', {
+            nextLotAt: config.nextLotAt,
+            serverNow: now,
+          });
+        }
       }
     } catch (err) {
-      console.error('[TIMER] Countdown loop error:', err);
+      console.error('[TIMER] Loop error:', err);
+    } finally {
+      busyTick = false;
     }
   }, 500);
 
-  io.on('close', () => clearInterval(timerInterval));
+  // Graceful shutdown helper
+  io.cleanup = async () => {
+    clearInterval(timerInterval);
+    if (redisClients) {
+      await Promise.allSettled([
+        redisClients.pubClient.quit(),
+        redisClients.subClient.quit(),
+      ]);
+    }
+    io.close();
+  };
 
   return io;
 }

@@ -1,11 +1,20 @@
 import express from 'express';
 import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
 import { Team } from '../models/Team.js';
-import { requireAuth, signToken } from '../middleware/auth.js';
+import { requireAuth, signToken, normalizeRole } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.post('/login', async (req, res) => {
+const loginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many login attempts. Please wait a minute and try again.' },
+});
+
+router.post('/login', loginLimiter, async (req, res) => {
   try {
     const { teamId, passcode } = req.body || {};
     if (!teamId || !passcode) {
@@ -15,7 +24,7 @@ router.post('/login', async (req, res) => {
     const normalizedId = String(teamId).trim().toUpperCase();
     const team = await Team.findOne({ teamId: normalizedId }).populate(
       'wonProblems',
-      'problemId statement winningBid'
+      'problemId statement winningBid domainTag'
     );
 
     if (!team) {
@@ -27,10 +36,20 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials.' });
     }
 
+    if (team.role === 'PARTICIPANT' && team.isVerified === false) {
+      return res.status(403).json({
+        error: 'Your team registration is pending verification. Please visit the ISTE registration desk.',
+        code: 'TEAM_NOT_VERIFIED',
+      });
+    }
+
     const token = signToken({ role: team.role, teamId: team.teamId });
+    const profile = team.toSafeProfile();
+    profile.normalizedRole = normalizeRole(team.role);
+
     return res.json({
       token,
-      user: team.toSafeProfile(),
+      user: profile,
     });
   } catch (err) {
     console.error('[AUTH] Login error:', err);
@@ -42,12 +61,14 @@ router.get('/me', requireAuth, async (req, res) => {
   try {
     const team = await Team.findOne({ teamId: req.user.teamId }).populate(
       'wonProblems',
-      'problemId statement winningBid'
+      'problemId statement winningBid domainTag'
     );
     if (!team) {
       return res.status(404).json({ error: 'Account not found.' });
     }
-    return res.json({ user: team.toSafeProfile() });
+    const profile = team.toSafeProfile();
+    profile.normalizedRole = normalizeRole(team.role);
+    return res.json({ user: profile });
   } catch (err) {
     console.error('[AUTH] /me error:', err);
     return res.status(500).json({ error: 'Failed to load profile.' });
