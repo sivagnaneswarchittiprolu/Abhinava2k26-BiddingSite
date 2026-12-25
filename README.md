@@ -6,6 +6,7 @@
 Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vishnu.edu.in](https://iste.vishnu.edu.in/))
 
 [![CI](https://github.com/sivagnaneswarchittiprolu/Abhinava2k26-BiddingSite/actions/workflows/ci.yml/badge.svg)](https://github.com/sivagnaneswarchittiprolu/Abhinava2k26-BiddingSite/actions/workflows/ci.yml)
+[![Live App](https://img.shields.io/badge/Live-65--2--37--145.sslip.io-E5A93C?logo=amazonaws&logoColor=white)](https://65-2-37-145.sslip.io)
 ![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=0E0F11)
 ![MongoDB](https://img.shields.io/badge/MongoDB-7%20Replica%20Set-47A248?logo=mongodb&logoColor=white)
@@ -13,6 +14,11 @@ Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vi
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
 </div>
+
+### Live Deployment
+- **Auction Arena (Participants & Admins):** https://65-2-37-145.sslip.io
+- **Auditorium Projector View:** https://65-2-37-145.sslip.io/stage
+- **API Readiness Probe:** https://65-2-37-145.sslip.io/api/health/ready
 
 ---
 
