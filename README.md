@@ -5,7 +5,7 @@
 **Real-Time IPL-Style Problem Statement Auction Platform**  
 Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vishnu.edu.in](https://iste.vishnu.edu.in/))
 
-[![CI](https://github.com/mohanvenkat1/hackbid/actions/workflows/ci.yml/badge.svg)](https://github.com/mohanvenkat1/hackbid/actions/workflows/ci.yml)
+[![CI](https://github.com/sivagnaneswarchittiprolu/Abhinava2k26-BiddingSite/actions/workflows/ci.yml/badge.svg)](https://github.com/sivagnaneswarchittiprolu/Abhinava2k26-BiddingSite/actions/workflows/ci.yml)
 ![Node.js](https://img.shields.io/badge/Node.js-20%2B-339933?logo=node.js&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=0E0F11)
 ![MongoDB](https://img.shields.io/badge/MongoDB-7%20Replica%20Set-47A248?logo=mongodb&logoColor=white)
