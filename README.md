@@ -26,8 +26,11 @@ Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vi
 
 During **Abhinava**, every participating team claims its hackathon problem statement through a **live, real-time auction**. Instead of static Google Forms or manual spreadsheets, **HackBid** delivers a fast, fair, auditorium-ready bidding arena engineered for **50–70+ teams (~200–280 concurrent participants)**.
 
-- **Single-round auction:** Verified teams bid across queued statements and can **win a maximum of 2** problem statements.
-- **IPL-style tiered bid slabs:** Increments automatically escalate with the price so bidding stays sharp and fast.
+- **Single-round auction:** Verified teams start with **`20,000` credits** and must **win at least 2** problem statements (**max 3**, with **min 1 Gold / max 2 Gold**).
+- **Structured Active Pool & Reserve Vault:** `300` problem statements synced from the official Google Sheet (`160 Active Pool` visible to participants + `140 Reserve Vault` hidden until admin-approved via team request).
+- **Inverted base prices:** Harder statements open cheaper (**Gold `500`**, **Silver `1,000`**, **Bronze `1,500`**) so teams can weigh challenge vs. backup cost.
+- **Hidden full briefs until won:** During bidding, only the **PS ID, Display Name, Set, Difficulty, Domain, and Base Price** are shown. The full **real-world scenario, research gap, and evaluation baseline** unlock privately on the winning team's **Won** tab.
+- **IPL-style tiered bid slabs:** Increments automatically escalate across 6 smooth tiers from `+50` up to `+1,000`.
 - **Auctioneer confirmation desk:** When the `15s` timer hits zero, bidding freezes in `AWAITING_CONFIRMATION` until the auctioneer clicks **Confirm Sold**, **Resume (+10s)**, **Undo bid**, or **Mark unsold**.
 - **Gavel hammer-drop celebration:** Confirming a sale triggers a synchronized animated hammer drop on the **projector (`/stage`)**, **participant arena**, and **winning team's dashboard**.
 
@@ -36,6 +39,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 ## Table of Contents
 
 - [Key Features](#key-features)
+- [How to Bid (Participant Guide)](#how-to-bid-participant-guide)
 - [IPL-Style Bid Increment Slabs](#ipl-style-bid-increment-slabs)
 - [Architecture](#architecture)
 - [Quick Start (Local Development)](#quick-start-local-development)
@@ -60,15 +64,37 @@ During **Abhinava**, every participating team claims its hackathon problem state
 
 ### Organizer Studio (Admin Dashboard)
 - **Team Registration & Verification Desk:** Register teams directly at check-in, auto-generate passcodes (with one-click copy & CSV export), toggle **Verified / Pending**, reset lost passcodes, or bulk import via CSV. Unverified teams are blocked from both **login** and **bidding**.
-- **PDF & CSV Problem Ingestion:** Preview, edit inline, tag by domain, set custom per-lot base bids, and reorder the queue.
+- **Google Sheet, PDF & CSV Problem Ingestion:** Sync structured problem statements directly from the official Google Sheet (auto-splitting `ACTIVE` vs. `RESERVE` pools), or import/edit via PDF & CSV with inline domain tags, difficulty levels, inverted base prices, and queue ordering.
+- **Reserve Vault Moderation:** Approve or reject team requests for Reserve Vault statements; only approved items move into the live bidding queue (reserve items are stripped from public & `/stage` broadcasts).
 - **Visual Slab Editor & Simulator:** Switch between presets or customize every slab and preview the exact bid sequence before locking rules.
 - **Role-Based Access Control:** `SUPER_ADMIN` (`MASTER`), `AUCTIONEER`, `DISPLAY` (`STAGE`), and `PARTICIPANT`.
 - **Live Ops Telemetry & Safe Exports:** Track online teams, verified counts, bidder eligibility, audit logs, and download **Excel formula-safe** Final Allocations & Bid History CSVs.
 
 ### Participant Arena & Auditorium Stage View
 - **Matte Broadcast UI:** High-contrast warm charcoal & brass design with **Space Grotesk + Inter + IBM Plex Mono** (`tabular-nums`).
-- **Participant Console:** Unified purse strip with segmented progress bar, linear countdown bar, **`Space` / `B` keyboard shortcut** to bid, mobile sticky bid bar, searchable queue tab, sound cues, and automatic state re-sync on Wi-Fi reconnect.
-- **Auditorium `/stage` View:** Read-only `16:9` projector display with `Going once / Going twice` urgency cues, live bid ticker, sound effects, and full-screen gavel **SOLD** animation.
+- **Participant Console:** Unified purse strip with segmented progress bar, mandatory pick & reserve guard indicators, linear countdown bar, **`Space` / `B` keyboard shortcut** to bid, mobile sticky bid bar, four side tabs (**Bids**, **Queue**, **Won**, **Request**), sound cues, and automatic state re-sync on Wi-Fi reconnect.
+- **Auditorium `/stage` View:** Read-only `16:9` projector display with `Going once / Going twice` urgency cues, live bid ticker, sound effects, and full-screen gavel **SOLD** animation (never leaks Reserve Vault items or locked problem briefs).
+
+---
+
+## How to Bid (Participant Guide)
+
+1. **Log in:** Open https://65-2-37-145.sslip.io and sign in with your verified **Team ID** and **Passcode** (use one device to bid so you don't accidentally outbid yourself, or watch together on multiple screens). Unverified teams must check in at the organizer desk first.
+2. **Track your purse & quota:** Your top bar shows your **`20,000`-credit** starting purse split into **Available**, **Locked** (highest live bid), and **Spent**, plus your ownership targets (**2 mandatory / 3 max**, **1 Gold min / 2 Gold max**).
+3. **Preview what's live & coming up:** Open the **Queue** tab to search upcoming **Active Pool** statements by ID, name, set, domain, or difficulty (`Gold`, `Silver`, `Bronze`). Only metadata is shown during bidding—full **real-world scenarios, research gaps, and evaluation baselines** unlock on your **Won** tab right after you win.
+4. **Place a bid:** When a lot is live, click **Open bid · \<amount\>** (first bid) or **Place bid · \<amount\>**, or press **`Space` / `B`**. Increments scale automatically by the current bid slab. Bids within the last `8s` reset the `15s` timer back to `8s` (anti-snipe protection).
+5. **Pass (optional):** If you don't want a lot, click **Pass → Confirm pass** to sit out as a spectator until the next lot. You cannot pass while holding the highest bid.
+6. **Watch the final gavel:** When the timer reaches `0s`, bidding pauses in **Pending auctioneer confirmation**. A win is finalized only after the auctioneer confirms the sale and the **SOLD** gavel drops.
+7. **Unlock your problem brief:** On winning, the app switches to your **Won** tab and immediately unlocks the full **real-world scenario, research gap, and evaluation baseline**.
+8. **Request a Reserve Vault statement:** If you want a statement from the official reference sheet that isn't in the Active Pool, open the **Request** tab, enter its **PS ID** and a short reason, and submit. It enters bidding **only if** an admin approves it.
+
+### Rules to Keep in Mind
+- **Inverted base prices:** **Gold `500`** (hardest) · **Silver `1,000`** (moderate) · **Bronze `1,500`** (easiest backup).
+- **Mandatory reserve guard:** The app automatically holds back **`500` credits** per remaining mandatory pick (e.g., max spendable on your 1st lot is `19,500`) so you can never get stuck unable to meet your minimum of 2 statements / 1 Gold.
+- **Hard caps:** You cannot bid on a 4th statement, a 3rd Gold statement, or a non-Gold statement in your final slot if you still hold `0` Gold.
+- **Cooldown:** A short `350ms` cooldown applies per team between bids to prevent accidental double-taps.
+
+---
 
 ---
 
@@ -186,7 +212,7 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
 ## Testing & Load Testing
 
 ```bash
-# Server unit tests (bid slabs, anti-snipe timer, CSV escaping/parsing)
+# Server unit tests (bid slabs, anti-snipe timer, CSV escaping/parsing, ownership rules & sheet parser)
 cd biding_Hack/server
 npm test
 
@@ -245,23 +271,24 @@ hackbid/
     │       │   ├── MasterDashboard.jsx
     │       │   ├── StageView.jsx
     │       │   ├── SoldHammerOverlay.jsx
+    │       │   ├── DifficultyBadge.jsx
     │       │   ├── BrandMark.jsx
     │       │   ├── ErrorBoundary.jsx
     │       │   └── admin/         # StageTab, QueueTab, TeamsTab, RulesSlabsTab, LogsTab
     │       ├── hooks/useServerCountdown.js
-    │       └── lib/               # api.js, socket.js, slabs.js, sound.js
+    │       └── lib/               # api.js, socket.js, slabs.js, ownership.js, sound.js
     └── server/
         ├── Dockerfile
-        ├── tests/                 # Unit tests (bidSlabs, csv)
+        ├── tests/                 # Unit tests (bidSlabs, csv, ownershipAndSheet)
         └── src/
             ├── config/db.js
             ├── middleware/auth.js
-            ├── models/            # AuctionConfig, Problem, Team, BidLog, AuditLog
+            ├── models/            # AuctionConfig, Problem, Team, BidLog, AuditLog, ReserveRequest
             ├── routes/            # auth.js, auction.js, master.js
             ├── services/          # auctionTransactions.js, auctionBroadcaster.js
             ├── socket/index.js
-            ├── scripts/           # seed.js, loadTest.js
-            └── utils/             # bidSlabs.js, csv.js, pdfProblemParser.js
+            ├── scripts/           # seed.js, syncSheet.js, loadTest.js
+            └── utils/             # bidSlabs.js, ownershipRules.js, googleSheetParser.js, csv.js, pdfProblemParser.js
 ```
 
 ---
@@ -269,7 +296,7 @@ hackbid/
 ## Hackathon Game-Day Checklist
 
 - [ ] **T-24h:** Clear test teams, register & verify real Abhinava teams with unique passcodes (do **not** use a shared password live).
-- [ ] **T-2h:** Upload final problem statement PDF/CSV, verify `15s` timer & `20,000`-scale slabs, click **Lock rules**.
+- [ ] **T-2h:** Sync final problem statements from Google Sheet (or upload PDF/CSV), verify `160 ACTIVE / 140 RESERVE`, `15s` timer, `20,000`-credit purse & 6-tier slabs, click **Lock rules**.
 - [ ] **T-15m:** Open `/stage` on the auditorium projector (`STAGE` role) and run 1 throwaway warmup lot.
 - [ ] **During event:** Download **Final Allocations CSV** every 10 lots as an offline snapshot.
 - [ ] **T+15m:** Export both CSVs + MongoDB dump, then terminate cloud compute to stop billing.
