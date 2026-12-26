@@ -1,23 +1,24 @@
 export const SLAB_PRESETS = {
-  COMPACT_1000: {
-    id: 'COMPACT_1000',
-    label: 'Compact Scale (1,000 Purse • Base 100)',
-    description: 'Matches 100 → +10, 200 → +15, scaling up cleanly like IPL slabs.',
-    totalBudget: 1000,
-    baseBidAmount: 100,
-    bidIncrement: 10,
+  SCALE_20000: {
+    id: 'SCALE_20000',
+    label: 'Recommended (20,000 Purse • Smooth Slabs)',
+    description: '500→+50, 1k→+100, 2.5k→+200, 5k→+400, 10k→+750, 15k+→+1000',
+    totalBudget: 20000,
+    baseBidAmount: 500,
+    bidIncrement: 50,
     bidSlabs: [
-      { minBid: 100, maxBid: 200, increment: 10 },
-      { minBid: 200, maxBid: 350, increment: 15 },
-      { minBid: 350, maxBid: 500, increment: 25 },
-      { minBid: 500, maxBid: 800, increment: 50 },
-      { minBid: 800, maxBid: null, increment: 75 },
+      { minBid: 500, maxBid: 1000, increment: 50 },
+      { minBid: 1000, maxBid: 2500, increment: 100 },
+      { minBid: 2500, maxBid: 5000, increment: 200 },
+      { minBid: 5000, maxBid: 10000, increment: 400 },
+      { minBid: 10000, maxBid: 15000, increment: 750 },
+      { minBid: 15000, maxBid: null, increment: 1000 },
     ],
   },
   HIGH_RES_10000: {
     id: 'HIGH_RES_10000',
-    label: 'High-Resolution Scale (10,000 Purse • Base 500)',
-    description: 'Classic high-number auction scale ideal for score-based events.',
+    label: 'Classic (10,000 Purse • Base 500)',
+    description: '500→+50, 1k→+100, 2.5k→+250, 5k→+500, 8k+→+1000',
     totalBudget: 10000,
     baseBidAmount: 500,
     bidIncrement: 50,
@@ -29,9 +30,24 @@ export const SLAB_PRESETS = {
       { minBid: 8000, maxBid: null, increment: 1000 },
     ],
   },
+  COMPACT_1000: {
+    id: 'COMPACT_1000',
+    label: 'Compact Scale (1,000 Purse • Base 100)',
+    description: '100→+10, 200→+15, 350→+25, 500→+50, 800+→+75',
+    totalBudget: 1000,
+    baseBidAmount: 100,
+    bidIncrement: 10,
+    bidSlabs: [
+      { minBid: 100, maxBid: 200, increment: 10 },
+      { minBid: 200, maxBid: 350, increment: 15 },
+      { minBid: 350, maxBid: 500, increment: 25 },
+      { minBid: 500, maxBid: 800, increment: 50 },
+      { minBid: 800, maxBid: null, increment: 75 },
+    ],
+  },
 };
 
-export const DEFAULT_BID_SLABS = SLAB_PRESETS.HIGH_RES_10000.bidSlabs;
+export const DEFAULT_BID_SLABS = SLAB_PRESETS.SCALE_20000.bidSlabs;
 
 export function normalizeAndValidateSlabs(slabs) {
   if (!Array.isArray(slabs) || slabs.length === 0) {
@@ -85,18 +101,13 @@ export function getSortedSlabs(config) {
   return [...slabs].sort((a, b) => a.minBid - b.minBid);
 }
 
-/**
- * Returns the active increment slab for a given current bid.
- * If currentBid falls below the lowest slab, uses the lowest slab increment.
- * If above the highest bounded slab, uses the highest slab increment.
- */
 export function getSlabForBid(currentBid, config) {
   const slabs = getSortedSlabs(config);
   if (slabs.length === 0) {
     return {
       minBid: 0,
       maxBid: null,
-      increment: Math.max(1, Number(config?.bidIncrement || 10)),
+      increment: Math.max(1, Number(config?.bidIncrement || 50)),
       nextThreshold: null,
       nextIncrement: null,
     };
@@ -147,11 +158,6 @@ export function getNextBidAmount(lot, config) {
   return lot.currentBid + getIncrementForBid(lot.currentBid, config);
 }
 
-/**
- * Computes next endsAt timestamp when a bid lands.
- * - anti_snipe (IPL style): extends only if remaining time < bidExtensionSeconds.
- * - full_reset: resets full timerSeconds on every bid.
- */
 export function computeNextEndsAt({ currentEndsAt, config, nowMs = Date.now() }) {
   const timerMs = Math.max(5, Number(config?.timerSeconds || 15)) * 1000;
   const extensionMs = Math.max(3, Number(config?.bidExtensionSeconds || 8)) * 1000;
@@ -169,11 +175,8 @@ export function computeNextEndsAt({ currentEndsAt, config, nowMs = Date.now() })
   return new Date(existingEndMs);
 }
 
-/**
- * Generates a bid sequence preview from baseBid up to maxSteps (useful in UI & tests).
- */
 export function simulateBidSequence(config, maxSteps = 20, maxBid = null) {
-  const base = Math.max(1, Number(config?.baseBidAmount || 100));
+  const base = Math.max(1, Number(config?.baseBidAmount || 500));
   const steps = [{ step: 1, bid: base, increment: 0, slabLabel: 'Opening Base' }];
   let current = base;
 

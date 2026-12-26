@@ -74,15 +74,16 @@ During **Abhinava**, every participating team claims its hackathon problem state
 
 ## IPL-Style Bid Increment Slabs
 
-Default configuration: **10,000-credit purse · 500 opening bid · 15s timer · 8s anti-snipe floor · Win max 2**
+Default configuration: **20,000-credit purse · Inverted Base Prices (Gold `500` / Silver `1,000` / Bronze `1,500`) · 15s timer · 8s anti-snipe floor · Win 2–3 PS (min 1 Gold, max 2 Gold)**
 
 | Current Bid Range | Next Increment | Example Sequence |
 |-------------------|----------------|------------------|
-| **500 – 999** | **+50** | `500 → 550 → 600 → … → 950 → 1,000` |
+| **500 – 999** | **+50** | `500 → 550 → … → 950 → 1,000` |
 | **1,000 – 2,499** | **+100** | `1,000 → 1,100 → … → 2,400 → 2,500` |
-| **2,500 – 4,999** | **+250** | `2,500 → 2,750 → … → 4,750 → 5,000` |
-| **5,000 – 7,999** | **+500** | `5,000 → 5,500 → … → 7,500 → 8,000` |
-| **8,000+** | **+1,000** | `8,000 → 9,000 → 10,000` |
+| **2,500 – 4,999** | **+200** | `2,500 → 2,700 → … → 4,800 → 5,000` |
+| **5,000 – 9,999** | **+400** | `5,000 → 5,400 → … → 9,600 → 10,000` |
+| **10,000 – 14,999** | **+750** | `10,000 → 10,750 → … → 14,500 → 15,000` |
+| **15,000+** | **+1,000** | `15,000 → 16,000 → 17,000 → …` |
 
 > Slabs are fully configurable in **Rules & slabs** (including a Compact `1,000`-credit preset).
 
@@ -268,7 +269,7 @@ hackbid/
 ## Hackathon Game-Day Checklist
 
 - [ ] **T-24h:** Clear test teams, register & verify real Abhinava teams with unique passcodes (do **not** use a shared password live).
-- [ ] **T-2h:** Upload final problem statement PDF/CSV, verify `15s` timer & `10,000`-scale slabs, click **Lock rules**.
+- [ ] **T-2h:** Upload final problem statement PDF/CSV, verify `15s` timer & `20,000`-scale slabs, click **Lock rules**.
 - [ ] **T-15m:** Open `/stage` on the auditorium projector (`STAGE` role) and run 1 throwaway warmup lot.
 - [ ] **During event:** Download **Final Allocations CSV** every 10 lots as an offline snapshot.
 - [ ] **T+15m:** Export both CSVs + MongoDB dump, then terminate cloud compute to stop billing.

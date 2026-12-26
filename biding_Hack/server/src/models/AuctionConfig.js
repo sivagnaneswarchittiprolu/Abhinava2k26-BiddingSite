@@ -32,7 +32,7 @@ const auctionConfigSchema = new mongoose.Schema(
     totalBudget: {
       type: Number,
       required: true,
-      default: 10000,
+      default: 20000,
       min: 10,
     },
     baseBidAmount: {
@@ -150,7 +150,7 @@ export async function getOrCreateConfig(session = null) {
       [
         {
           key: 'GLOBAL',
-          totalBudget: Number(process.env.DEFAULT_TOTAL_BUDGET || 10000),
+          totalBudget: Number(process.env.DEFAULT_TOTAL_BUDGET || 20000),
           baseBidAmount: Number(process.env.DEFAULT_BASE_BID || 500),
           bidIncrement: DEFAULT_BID_SLABS[0].increment,
           bidSlabs: DEFAULT_BID_SLABS.map((s) => ({ ...s })),

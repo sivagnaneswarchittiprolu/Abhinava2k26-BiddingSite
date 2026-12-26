@@ -3,9 +3,24 @@
  */
 export const DEFAULT_SLAB_PRESETS = [
   {
+    id: 'SCALE_20000',
+    label: 'Recommended (20,000 Purse • Smooth)',
+    description: '500→+50, 1k→+100, 2.5k→+200, 5k→+400, 10k→+750, 15k+→+1000',
+    totalBudget: 20000,
+    baseBidAmount: 500,
+    bidSlabs: [
+      { minBid: 500, maxBid: 1000, increment: 50 },
+      { minBid: 1000, maxBid: 2500, increment: 100 },
+      { minBid: 2500, maxBid: 5000, increment: 200 },
+      { minBid: 5000, maxBid: 10000, increment: 400 },
+      { minBid: 10000, maxBid: 15000, increment: 750 },
+      { minBid: 15000, maxBid: null, increment: 1000 },
+    ],
+  },
+  {
     id: 'HIGH_RES_10000',
-    label: 'Recommended (10,000 Purse • Base 500)',
-    description: '500→+50, 1000→+100, 2500→+250, 5000→+500, 8000+→+1000',
+    label: 'Classic (10,000 Purse • Base 500)',
+    description: '500→+50, 1k→+100, 2.5k→+250, 5k→+500, 8k+→+1000',
     totalBudget: 10000,
     baseBidAmount: 500,
     bidSlabs: [
@@ -14,20 +29,6 @@ export const DEFAULT_SLAB_PRESETS = [
       { minBid: 2500, maxBid: 5000, increment: 250 },
       { minBid: 5000, maxBid: 8000, increment: 500 },
       { minBid: 8000, maxBid: null, increment: 1000 },
-    ],
-  },
-  {
-    id: 'COMPACT_1000',
-    label: 'Compact (1,000 Purse • Base 100)',
-    description: '100→+10, 200→+15, 350→+25, 500→+50, 800+→+75',
-    totalBudget: 1000,
-    baseBidAmount: 100,
-    bidSlabs: [
-      { minBid: 100, maxBid: 200, increment: 10 },
-      { minBid: 200, maxBid: 350, increment: 15 },
-      { minBid: 350, maxBid: 500, increment: 25 },
-      { minBid: 500, maxBid: 800, increment: 50 },
-      { minBid: 800, maxBid: null, increment: 75 },
     ],
   },
 ];

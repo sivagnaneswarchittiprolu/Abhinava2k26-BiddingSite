@@ -55,7 +55,7 @@ const teamSchema = new mongoose.Schema(
     totalBudget: {
       type: Number,
       required: true,
-      default: 10000,
+      default: 20000,
       min: 0,
     },
     spentBudget: {

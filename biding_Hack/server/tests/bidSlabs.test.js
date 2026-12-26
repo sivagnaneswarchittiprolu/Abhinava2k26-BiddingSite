@@ -20,17 +20,19 @@ const highResConfig = {
   bidExtensionSeconds: 10,
 };
 
-test('Default 10,000-scale IPL slabs match 500 -> +50, 1000 -> +100, 2500 -> +250, 5000 -> +500, 8000 -> +1000', () => {
+test('Default 20,000-scale smooth IPL slabs match 500→+50, 1k→+100, 2.5k→+200, 5k→+400, 10k→+750, 15k+→+1000', () => {
   assert.equal(getIncrementForBid(500, highResConfig), 50);
   assert.equal(getIncrementForBid(950, highResConfig), 50);
   assert.equal(getIncrementForBid(1000, highResConfig), 100);
   assert.equal(getIncrementForBid(2400, highResConfig), 100);
-  assert.equal(getIncrementForBid(2500, highResConfig), 250);
-  assert.equal(getIncrementForBid(4999, highResConfig), 250);
-  assert.equal(getIncrementForBid(5000, highResConfig), 500);
-  assert.equal(getIncrementForBid(7999, highResConfig), 500);
-  assert.equal(getIncrementForBid(8000, highResConfig), 1000);
-  assert.equal(getIncrementForBid(10000, highResConfig), 1000);
+  assert.equal(getIncrementForBid(2500, highResConfig), 200);
+  assert.equal(getIncrementForBid(4999, highResConfig), 200);
+  assert.equal(getIncrementForBid(5000, highResConfig), 400);
+  assert.equal(getIncrementForBid(9999, highResConfig), 400);
+  assert.equal(getIncrementForBid(10000, highResConfig), 750);
+  assert.equal(getIncrementForBid(14999, highResConfig), 750);
+  assert.equal(getIncrementForBid(15000, highResConfig), 1000);
+  assert.equal(getIncrementForBid(20000, highResConfig), 1000);
 });
 
 const compactConfig = {

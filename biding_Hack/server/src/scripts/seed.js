@@ -41,7 +41,7 @@ async function seed() {
   const auctioneerPasscode = process.env.AUCTIONEER_PASSCODE || generatePasscode();
   const displayPasscode = process.env.DISPLAY_PASSCODE || generatePasscode();
   const teamCount = Math.min(200, Math.max(1, Number(process.env.DEFAULT_TEAM_COUNT || 70)));
-  const defaultBudget = Number(process.env.DEFAULT_TOTAL_BUDGET || 10000);
+  const defaultBudget = Number(process.env.DEFAULT_TOTAL_BUDGET || 20000);
   const defaultBaseBid = Number(process.env.DEFAULT_BASE_BID || 500);
   const sharedTeamPasscode = process.env.SHARED_TEAM_PASSCODE
     ? String(process.env.SHARED_TEAM_PASSCODE).trim()

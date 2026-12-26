@@ -5,10 +5,11 @@ import BrandMark from './BrandMark';
 
 const SLAB_PREVIEW = [
   { range: '500 – 999', step: '+50' },
-  { range: '1,000 – 2,499', step: '+100' },
-  { range: '2,500 – 4,999', step: '+250' },
-  { range: '5,000 – 7,999', step: '+500' },
-  { range: '8,000+', step: '+1,000' },
+  { range: '1k – 2.49k', step: '+100' },
+  { range: '2.5k – 4.99k', step: '+200' },
+  { range: '5k – 9.99k', step: '+400' },
+  { range: '10k – 14.99k', step: '+750' },
+  { range: '15k+', step: '+1,000' },
 ];
 
 export default function LoginScreen({ onSuccess }) {
@@ -58,7 +59,7 @@ export default function LoginScreen({ onSuccess }) {
               Claim the problem worth building.
             </h1>
             <p className="text-base text-muted leading-relaxed max-w-md">
-              Every verified team starts with <span className="text-ink font-medium font-mono">10,000</span> credits. Win <span className="text-ink font-medium">2–3 statements</span> (mandatory 2, optional 3rd · <span className="text-ink font-medium">min 1 Gold, max 2 Gold</span>).
+              Every verified team starts with <span className="text-ink font-medium font-mono">20,000</span> credits. Win <span className="text-ink font-medium">2–3 statements</span> (mandatory 2, optional 3rd · <span className="text-ink font-medium">min 1 Gold, max 2 Gold</span>).
             </p>
           </div>
 
@@ -82,7 +83,7 @@ export default function LoginScreen({ onSuccess }) {
                 <p className="text-xs font-medium text-muted">IPL bid increment ladder</p>
                 <p className="font-mono text-xs text-subtle">15s lot timer</p>
               </div>
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-6 gap-1.5">
                 {SLAB_PREVIEW.map((s) => (
                   <div
                     key={s.range}

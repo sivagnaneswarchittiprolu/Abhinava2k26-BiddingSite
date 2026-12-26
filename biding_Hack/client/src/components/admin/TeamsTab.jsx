@@ -34,7 +34,7 @@ export default function TeamsTab({
     leadName: '',
     email: '',
     phone: '',
-    totalBudget: config?.totalBudget || 10000,
+    totalBudget: config?.totalBudget || 20000,
     passcode: '',
     isVerified: true,
   });
@@ -86,7 +86,7 @@ export default function TeamsTab({
         leadName: '',
         email: '',
         phone: '',
-        totalBudget: config?.totalBudget || 10000,
+        totalBudget: config?.totalBudget || 20000,
         passcode: '',
         isVerified: true,
       });

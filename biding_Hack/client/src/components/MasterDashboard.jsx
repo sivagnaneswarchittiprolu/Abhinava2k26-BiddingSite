@@ -31,7 +31,7 @@ export default function MasterDashboard({
 }) {
   const [activeTab, setActiveTab] = useState('stage');
   const [config, setConfig] = useState({
-    totalBudget: 10000,
+    totalBudget: 20000,
     baseBidAmount: 500,
     bidIncrement: 50,
     bidSlabs: [],
