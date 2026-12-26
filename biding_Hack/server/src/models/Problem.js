@@ -8,15 +8,61 @@ const problemSchema = new mongoose.Schema(
       unique: true,
       trim: true,
     },
+    displayName: {
+      type: String,
+      default: '',
+      trim: true,
+    },
     statement: {
       type: String,
       required: true,
       trim: true,
     },
+    setLabel: {
+      type: String,
+      default: 'Set 1',
+      trim: true,
+      index: true,
+    },
+    position: {
+      type: Number,
+      default: 0,
+    },
     domainTag: {
       type: String,
       default: 'General',
       trim: true,
+    },
+    difficulty: {
+      type: String,
+      enum: ['Gold', 'Silver', 'Bronze'],
+      default: 'Gold',
+      index: true,
+    },
+    // Inverted base pricing: Gold 500, Silver 1000, Bronze 1500
+    basePrice: {
+      type: Number,
+      default: 500,
+      min: 1,
+    },
+    pool: {
+      type: String,
+      enum: ['ACTIVE', 'RESERVE'],
+      default: 'ACTIVE',
+      index: true,
+    },
+    // Locked fields — stripped from public broadcasts; unlocked ONLY for winning team + admins
+    realWorldScenario: {
+      type: String,
+      default: '',
+    },
+    researchGap: {
+      type: String,
+      default: '',
+    },
+    evaluationBaseline: {
+      type: String,
+      default: '',
     },
     baseBidOverride: {
       type: Number,

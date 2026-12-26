@@ -63,6 +63,12 @@ export function getEffectiveBaseBid(lot, config) {
   if (lot && typeof lot.baseBidOverride === 'number' && lot.baseBidOverride > 0) {
     return lot.baseBidOverride;
   }
+  if (lot && typeof lot.basePrice === 'number' && lot.basePrice > 0) {
+    return lot.basePrice;
+  }
+  if (lot?.difficulty && config?.difficultyBasePrices?.[lot.difficulty]) {
+    return Number(config.difficultyBasePrices[lot.difficulty]);
+  }
   return Math.max(1, Number(config?.baseBidAmount || 500));
 }
 

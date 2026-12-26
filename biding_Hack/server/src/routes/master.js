@@ -6,9 +6,16 @@ import { requireAuth, requireRole } from '../middleware/auth.js';
 import { parseProblemsFromPdf } from '../utils/pdfProblemParser.js';
 import { escapeCsvCell, parseCsv } from '../utils/csv.js';
 import { normalizeAndValidateSlabs, SLAB_PRESETS } from '../utils/bidSlabs.js';
+import {
+  fetchProblemsFromGoogleSheet,
+  parseProblemsFromSheetCsv,
+  DEFAULT_GOOGLE_SHEET_URL,
+} from '../utils/googleSheetParser.js';
+import { normalizeDifficulty, DEFAULT_DIFFICULTY_PRICES } from '../utils/ownershipRules.js';
 import { Problem } from '../models/Problem.js';
 import { Team } from '../models/Team.js';
 import { BidLog } from '../models/BidLog.js';
+import { ReserveRequest } from '../models/ReserveRequest.js';
 import { AuditLog, recordAudit } from '../models/AuditLog.js';
 import { getOrCreateConfig } from '../models/AuctionConfig.js';
 import {
@@ -23,7 +30,8 @@ import {
   AuctionError,
 } from '../services/auctionTransactions.js';
 import {
-  getQueueSnapshot,
+  getPublicQueueSnapshot,
+  getAdminCatalogSnapshot,
   emitLotLive,
   emitLotAwaitingConfirmation,
   emitLotClosed,
@@ -67,15 +75,20 @@ const requireSuperAdmin = requireRole('MASTER', 'SUPER_ADMIN');
 // 1. Get Master Dashboard State
 router.get('/state', async (req, res) => {
   try {
-    const [config, problems, teams, auditLogs] = await Promise.all([
+    const [config, problems, teams, auditLogs, reserveRequests] = await Promise.all([
       getOrCreateConfig(),
-      Problem.find().sort({ order: 1, createdAt: 1 }).lean(),
+      getAdminCatalogSnapshot(),
       Team.find({ role: 'PARTICIPANT' })
         .select('teamId teamName leadName email phone isVerified verifiedBy verifiedAt totalBudget spentBudget lockedBudget wonProblems')
-        .populate('wonProblems', 'problemId winningBid domainTag')
+        .populate('wonProblems', 'problemId displayName difficulty basePrice winningBid domainTag setLabel')
         .sort({ teamId: 1 })
         .lean(),
       AuditLog.find().sort({ createdAt: -1 }).limit(100).lean(),
+      ReserveRequest.find()
+        .populate('problem', 'displayName difficulty setLabel domainTag basePrice pool status')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
     ]);
 
     return res.json({
@@ -84,6 +97,24 @@ router.get('/state', async (req, res) => {
       problems,
       teams,
       auditLogs,
+      reserveRequests: reserveRequests.map((r) => ({
+        _id: r._id,
+        problemId: r.problemId,
+        displayName: r.problem?.displayName || '',
+        difficulty: r.problem?.difficulty || 'Gold',
+        setLabel: r.problem?.setLabel || '',
+        domainTag: r.problem?.domainTag || '',
+        basePrice: r.problem?.basePrice || 500,
+        pool: r.problem?.pool || 'RESERVE',
+        teamId: r.teamId,
+        teamName: r.teamName,
+        reason: r.reason,
+        status: r.status,
+        reviewNote: r.reviewNote || '',
+        reviewedBy: r.reviewedBy || '',
+        createdAt: r.createdAt,
+        reviewedAt: r.reviewedAt,
+      })),
       presence: req.app.get('io')?.getPresencePayload?.() || {
         onlineTeamCount: 0,
         onlineTeamIds: [],
@@ -110,27 +141,268 @@ router.post('/parse-pdf', pdfUpload.single('file'), async (req, res) => {
   }
 });
 
-// 3. CSV Problem Ingestion & Preview
+// 3. CSV Problem Ingestion & Preview (supports full Abhinava Google Sheet format)
 router.post('/parse-problems-csv', csvUpload.single('file'), async (req, res) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'No CSV file uploaded.' });
-    const rows = parseCsv(req.file.buffer.toString('utf8'));
-    if (rows.length === 0) {
-      return res.status(400).json({ error: 'CSV is empty or missing header row.' });
-    }
-    const problems = rows
-      .map((r, idx) => ({
-        problemId: String(r.problemid || r.id || `PS-${String(idx + 1).padStart(2, '0')}`).trim(),
-        statement: String(r.statement || r.title || r.description || '').trim(),
-        domainTag: String(r.domaintag || r.domain || r.track || 'General').trim() || 'General',
-        baseBidOverride: r.basebid ? Number(r.basebid) : null,
-      }))
-      .filter((p) => p.problemId && p.statement);
-
+    const problems = parseProblemsFromSheetCsv(req.file.buffer.toString('utf8'));
     return res.json({ problems });
   } catch (err) {
     console.error('[MASTER] CSV problem parse error:', err);
     return res.status(400).json({ error: err.message || 'Failed to parse CSV.' });
+  }
+});
+
+// 3b. Direct Google Sheet Sync (imports all 300 Active Pool + Reserve Vault statements)
+router.post('/sync-google-sheet', requireSuperAdmin, async (req, res) => {
+  try {
+    const config = await getOrCreateConfig();
+    const sheetUrl = String(req.body?.sheetUrl || config.sheetUrl || DEFAULT_GOOGLE_SHEET_URL).trim();
+    const items = await fetchProblemsFromGoogleSheet(sheetUrl);
+
+    config.sheetUrl = sheetUrl;
+    await config.save();
+
+    const existing = await Problem.find({ problemId: { $in: items.map((i) => i.problemId) } })
+      .select('problemId status')
+      .lean();
+    const statusMap = new Map(existing.map((e) => [e.problemId, e.status]));
+
+    const bulkOps = [];
+    let inserted = 0;
+    let updated = 0;
+    let skipped = 0;
+
+    for (const item of items) {
+      const st = statusMap.get(item.problemId);
+      if (st && st !== 'PENDING') {
+        skipped += 1;
+        continue;
+      }
+      if (st) updated += 1;
+      else inserted += 1;
+
+      bulkOps.push({
+        updateOne: {
+          filter: { problemId: item.problemId },
+          update: { $set: { ...item, status: 'PENDING' } },
+          upsert: true,
+        },
+      });
+    }
+
+    if (bulkOps.length > 0) {
+      await Problem.bulkWrite(bulkOps);
+    }
+
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+
+    const activeCount = adminProblems.filter((p) => p.pool !== 'RESERVE').length;
+    const reserveCount = adminProblems.filter((p) => p.pool === 'RESERVE').length;
+
+    await recordAudit({
+      actorId: req.user.teamId,
+      actorRole: req.user.normalizedRole,
+      action: 'GOOGLE_SHEET_SYNCED',
+      details: { inserted, updated, skipped, activeCount, reserveCount },
+    });
+
+    return res.json({
+      inserted,
+      updated,
+      skipped,
+      activeCount,
+      reserveCount,
+      problems: adminProblems,
+      config,
+    });
+  } catch (err) {
+    console.error('[MASTER] Google Sheet sync error:', err);
+    return res.status(400).json({ error: err.message || 'Failed to sync Google Sheet.' });
+  }
+});
+
+// 3c. Move a Problem Between ACTIVE Pool and RESERVE Vault
+router.post('/problems/:problemId/pool', requireSuperAdmin, async (req, res) => {
+  try {
+    const { problemId } = req.params;
+    const pool = String(req.body?.pool || '').toUpperCase();
+    if (pool !== 'ACTIVE' && pool !== 'RESERVE') {
+      return res.status(400).json({ error: 'pool must be ACTIVE or RESERVE.' });
+    }
+
+    const lot = await Problem.findOne({ problemId });
+    if (!lot) return res.status(404).json({ error: 'Problem not found.' });
+    if (lot.status !== 'PENDING' && lot.status !== 'UNSOLD') {
+      return res.status(409).json({ error: `Cannot move a ${lot.status} problem between pools.` });
+    }
+
+    lot.pool = pool;
+    if (pool === 'ACTIVE' && lot.status === 'UNSOLD') {
+      lot.status = 'PENDING';
+    }
+    await lot.save();
+
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+
+    await recordAudit({
+      actorId: req.user.teamId,
+      actorRole: req.user.normalizedRole,
+      action: pool === 'ACTIVE' ? 'PROBLEM_ACTIVATED' : 'PROBLEM_MOVED_TO_RESERVE',
+      target: problemId,
+    });
+
+    return res.json({ lot: lot.toObject(), problems: adminProblems });
+  } catch (err) {
+    console.error('[MASTER] Move pool error:', err);
+    return res.status(500).json({ error: 'Failed to move problem pool.' });
+  }
+});
+
+// 3d. Reserve Vault Requests Inbox (Admin + Auctioneer)
+router.get('/reserve-requests', async (_req, res) => {
+  try {
+    const requests = await ReserveRequest.find()
+      .populate('problem', 'displayName difficulty setLabel domainTag basePrice pool status')
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return res.json({
+      reserveRequests: requests.map((r) => ({
+        _id: r._id,
+        problemId: r.problemId,
+        displayName: r.problem?.displayName || '',
+        difficulty: r.problem?.difficulty || 'Gold',
+        setLabel: r.problem?.setLabel || '',
+        domainTag: r.problem?.domainTag || '',
+        basePrice: r.problem?.basePrice || 500,
+        pool: r.problem?.pool || 'RESERVE',
+        teamId: r.teamId,
+        teamName: r.teamName,
+        reason: r.reason,
+        status: r.status,
+        reviewNote: r.reviewNote || '',
+        reviewedBy: r.reviewedBy || '',
+        createdAt: r.createdAt,
+        reviewedAt: r.reviewedAt,
+      })),
+    });
+  } catch (err) {
+    console.error('[MASTER] Reserve requests fetch error:', err);
+    return res.status(500).json({ error: 'Failed to load reserve requests.' });
+  }
+});
+
+// 3e. Approve or Reject a Reserve Vault Request
+router.post('/reserve-requests/:requestId/review', async (req, res) => {
+  try {
+    const { requestId } = req.params;
+    const action = String(req.body?.action || '').toUpperCase();
+    const note = String(req.body?.note || '').trim().slice(0, 200);
+    if (action !== 'APPROVE' && action !== 'REJECT') {
+      return res.status(400).json({ error: 'action must be APPROVE or REJECT.' });
+    }
+
+    const request = await ReserveRequest.findById(requestId);
+    if (!request) return res.status(404).json({ error: 'Request not found.' });
+    if (request.status !== 'PENDING') {
+      return res.status(409).json({ error: `Request already ${request.status}.` });
+    }
+
+    const io = req.app.get('io');
+    if (action === 'APPROVE') {
+      const lot = await Problem.findOne({ problemId: request.problemId });
+      if (!lot) return res.status(404).json({ error: 'Problem statement no longer exists.' });
+
+      const maxOrder = await Problem.findOne({ pool: 'ACTIVE' }).sort({ order: -1 }).select('order').lean();
+      lot.pool = 'ACTIVE';
+      if (lot.status === 'UNSOLD') lot.status = 'PENDING';
+      lot.order = (maxOrder?.order || 0) + 1;
+      await lot.save();
+
+      // Auto-approve any other duplicate pending requests for the same PS ID
+      await ReserveRequest.updateMany(
+        { problemId: request.problemId, status: 'PENDING', _id: { $ne: request._id } },
+        {
+          $set: {
+            status: 'APPROVED',
+            reviewedBy: req.user.teamId,
+            reviewedAt: new Date(),
+            reviewNote: 'Moved to Active Pool',
+          },
+        }
+      );
+
+      const publicProblems = await getPublicQueueSnapshot();
+      io?.emit('queue:updated', { problems: publicProblems });
+    }
+
+    request.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
+    request.reviewedBy = req.user.teamId;
+    request.reviewedAt = new Date();
+    request.reviewNote = note;
+    await request.save();
+
+    io?.to(`team:${request.teamId}`).emit('reserve:request_updated', {
+      request: {
+        _id: request._id,
+        problemId: request.problemId,
+        status: request.status,
+        reviewNote: request.reviewNote,
+        reviewedAt: request.reviewedAt,
+      },
+    });
+
+    await recordAudit({
+      actorId: req.user.teamId,
+      actorRole: req.user.normalizedRole,
+      action: action === 'APPROVE' ? 'RESERVE_REQUEST_APPROVED' : 'RESERVE_REQUEST_REJECTED',
+      target: request.problemId,
+      details: { teamId: request.teamId, note },
+    });
+
+    const [adminProblems, updatedRequests] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      ReserveRequest.find()
+        .populate('problem', 'displayName difficulty setLabel domainTag basePrice pool status')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+    ]);
+
+    return res.json({
+      problems: adminProblems,
+      reserveRequests: updatedRequests.map((r) => ({
+        _id: r._id,
+        problemId: r.problemId,
+        displayName: r.problem?.displayName || '',
+        difficulty: r.problem?.difficulty || 'Gold',
+        setLabel: r.problem?.setLabel || '',
+        domainTag: r.problem?.domainTag || '',
+        basePrice: r.problem?.basePrice || 500,
+        pool: r.problem?.pool || 'RESERVE',
+        teamId: r.teamId,
+        teamName: r.teamName,
+        reason: r.reason,
+        status: r.status,
+        reviewNote: r.reviewNote || '',
+        reviewedBy: r.reviewedBy || '',
+        createdAt: r.createdAt,
+        reviewedAt: r.reviewedAt,
+      })),
+    });
+  } catch (err) {
+    console.error('[MASTER] Review reserve request error:', err);
+    return res.status(500).json({ error: 'Failed to review reserve request.' });
   }
 });
 
@@ -146,23 +418,47 @@ router.post('/problems/queue', requireSuperAdmin, async (req, res) => {
     const seenIds = new Set();
 
     for (let i = 0; i < problems.length; i += 1) {
-      const problemId = String(problems[i].problemId || '').trim();
-      const statement = String(problems[i].statement || '').trim();
-      const domainTag = String(problems[i].domainTag || 'General').trim() || 'General';
-      const baseBidRaw = problems[i].baseBidOverride;
+      const p = problems[i];
+      const problemId = String(p.problemId || '').trim();
+      const displayName = String(p.displayName || p.statement || '').trim();
+      const setLabel = String(p.setLabel || 'Set 1').trim() || 'Set 1';
+      const domainTag = String(p.domainTag || 'General').trim() || 'General';
+      const difficulty = normalizeDifficulty(p.difficulty);
+      const pool = String(p.pool || 'ACTIVE').toUpperCase() === 'RESERVE' ? 'RESERVE' : 'ACTIVE';
+      const basePriceRaw = Number(p.basePrice);
+      const basePrice =
+        Number.isFinite(basePriceRaw) && basePriceRaw > 0
+          ? Math.floor(basePriceRaw)
+          : DEFAULT_DIFFICULTY_PRICES[difficulty];
+      const baseBidRaw = p.baseBidOverride;
       const baseBidOverride =
         baseBidRaw !== undefined && baseBidRaw !== null && baseBidRaw !== '' && Number(baseBidRaw) > 0
           ? Math.floor(Number(baseBidRaw))
           : null;
 
-      if (!problemId || !statement) {
-        return res.status(400).json({ error: `Row ${i + 1} is missing Problem ID or Statement.` });
+      if (!problemId || !displayName) {
+        return res.status(400).json({ error: `Row ${i + 1} is missing Problem ID or Display Name.` });
       }
       if (seenIds.has(problemId.toUpperCase())) {
         return res.status(400).json({ error: `Duplicate Problem ID detected: ${problemId}` });
       }
       seenIds.add(problemId.toUpperCase());
-      sanitized.push({ problemId, statement, domainTag, baseBidOverride, order: i + 1 });
+      sanitized.push({
+        problemId,
+        displayName,
+        statement: displayName,
+        setLabel,
+        position: Number(p.position || i + 1),
+        domainTag,
+        difficulty,
+        basePrice,
+        pool,
+        realWorldScenario: String(p.realWorldScenario || '').trim(),
+        researchGap: String(p.researchGap || '').trim(),
+        evaluationBaseline: String(p.evaluationBaseline || '').trim(),
+        baseBidOverride,
+        order: i + 1,
+      });
     }
 
     const existing = await Problem.find({ problemId: { $in: sanitized.map((p) => p.problemId) } });
@@ -174,15 +470,7 @@ router.post('/problems/queue', requireSuperAdmin, async (req, res) => {
         if (found && found.status !== 'PENDING') return null;
         return Problem.updateOne(
           { problemId: item.problemId },
-          {
-            $set: {
-              statement: item.statement,
-              domainTag: item.domainTag,
-              baseBidOverride: item.baseBidOverride,
-              order: item.order,
-              status: 'PENDING',
-            },
-          },
+          { $set: { ...item, status: 'PENDING' } },
           { upsert: true }
         );
       })
@@ -190,8 +478,11 @@ router.post('/problems/queue', requireSuperAdmin, async (req, res) => {
 
     if (ops.length > 0) await Promise.all(ops);
 
-    const allProblems = await getQueueSnapshot();
-    req.app.get('io')?.emit('queue:updated', { problems: allProblems });
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
 
     await recordAudit({
       actorId: req.user.teamId,
@@ -200,7 +491,7 @@ router.post('/problems/queue', requireSuperAdmin, async (req, res) => {
       details: { count: ops.length },
     });
 
-    return res.json({ problems: allProblems });
+    return res.json({ problems: adminProblems });
   } catch (err) {
     console.error('[MASTER] Queue save error:', err);
     return res.status(500).json({ error: 'Failed to save problems to queue.' });
@@ -221,9 +512,12 @@ router.put('/problems/reorder', requireSuperAdmin, async (req, res) => {
       )
     );
 
-    const allProblems = await getQueueSnapshot();
-    req.app.get('io')?.emit('queue:updated', { problems: allProblems });
-    return res.json({ problems: allProblems });
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    return res.json({ problems: adminProblems });
   } catch (err) {
     console.error('[MASTER] Reorder error:', err);
     return res.status(500).json({ error: 'Failed to reorder queue.' });
@@ -241,15 +535,18 @@ router.delete('/problems/:problemId', requireSuperAdmin, async (req, res) => {
     }
     await Problem.deleteOne({ _id: lot._id });
 
-    const allProblems = await getQueueSnapshot();
-    req.app.get('io')?.emit('queue:updated', { problems: allProblems });
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,
       action: 'PROBLEM_DELETED',
       target: problemId,
     });
-    return res.json({ problems: allProblems });
+    return res.json({ problems: adminProblems });
   } catch (err) {
     console.error('[MASTER] Delete problem error:', err);
     return res.status(500).json({ error: 'Failed to delete problem.' });
@@ -269,11 +566,17 @@ router.put('/config', requireSuperAdmin, async (req, res) => {
       timerSeconds,
       timerMode,
       bidExtensionSeconds,
-      maxProblemsPerTeam,
       autoPilotEnabled,
       interLotCooldownSeconds,
       autoCloseOnAllIgnored,
       requireAuctioneerConfirmation,
+      minProblemsPerTeam,
+      maxProblemsPerTeam,
+      minGoldPerTeam,
+      maxGoldPerTeam,
+      reserveBudgetGuard,
+      difficultyBasePrices,
+      sheetUrl,
       rulesLocked,
       applyBudgetToAllTeams,
     } = req.body || {};
@@ -312,8 +615,28 @@ router.put('/config', requireSuperAdmin, async (req, res) => {
     if (bidExtensionSeconds !== undefined) {
       config.bidExtensionSeconds = Math.min(120, Math.max(3, Number(bidExtensionSeconds)));
     }
-    if (maxProblemsPerTeam === 1 || maxProblemsPerTeam === 2) {
-      config.maxProblemsPerTeam = maxProblemsPerTeam;
+    if (minProblemsPerTeam !== undefined) {
+      config.minProblemsPerTeam = Math.min(3, Math.max(1, Number(minProblemsPerTeam)));
+    }
+    if (maxProblemsPerTeam !== undefined) {
+      config.maxProblemsPerTeam = Math.min(5, Math.max(config.minProblemsPerTeam || 1, Number(maxProblemsPerTeam)));
+    }
+    if (minGoldPerTeam !== undefined) {
+      config.minGoldPerTeam = Math.min(3, Math.max(0, Number(minGoldPerTeam)));
+    }
+    if (maxGoldPerTeam !== undefined) {
+      config.maxGoldPerTeam = Math.min(5, Math.max(config.minGoldPerTeam || 1, Number(maxGoldPerTeam)));
+    }
+    if (typeof reserveBudgetGuard === 'boolean') {
+      config.reserveBudgetGuard = reserveBudgetGuard;
+    }
+    if (difficultyBasePrices && typeof difficultyBasePrices === 'object') {
+      if (Number(difficultyBasePrices.Gold) > 0) config.difficultyBasePrices.Gold = Math.floor(Number(difficultyBasePrices.Gold));
+      if (Number(difficultyBasePrices.Silver) > 0) config.difficultyBasePrices.Silver = Math.floor(Number(difficultyBasePrices.Silver));
+      if (Number(difficultyBasePrices.Bronze) > 0) config.difficultyBasePrices.Bronze = Math.floor(Number(difficultyBasePrices.Bronze));
+    }
+    if (typeof sheetUrl === 'string' && sheetUrl.trim()) {
+      config.sheetUrl = sheetUrl.trim();
     }
     if (typeof autoCloseOnAllIgnored === 'boolean') {
       config.autoCloseOnAllIgnored = autoCloseOnAllIgnored;
@@ -721,13 +1044,13 @@ router.post('/lot/resume-from-confirmation', async (req, res) => {
   try {
     const { problemId, extraSeconds = 10 } = req.body || {};
     const result = await resumeLotFromConfirmationAtomic({ problemId, extraSeconds });
-    const problems = await getQueueSnapshot();
+    const publicProblems = await getPublicQueueSnapshot();
     const io = req.app.get('io');
     io?.emit('lot:resumed_from_confirmation', {
       lot: result.lot,
       config: result.config,
       eligibility: result.eligibility,
-      problems,
+      problems: publicProblems,
       serverNow: Date.now(),
     });
     await recordAudit({
@@ -820,9 +1143,12 @@ router.post('/lot/reopen', requireSuperAdmin, async (req, res) => {
     const { problemId } = req.body || {};
     if (!problemId) return res.status(400).json({ error: 'problemId is required.' });
     const result = await reopenLotAtomic(problemId);
-    const problems = await getQueueSnapshot();
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
     const io = req.app.get('io');
-    io?.emit('queue:updated', { problems });
+    io?.emit('queue:updated', { problems: publicProblems });
     if (result.refundedTeam) {
       io?.to(`team:${result.refundedTeam.teamId}`).emit('team:wallet_updated', { team: result.refundedTeam });
       io?.to('role:ADMIN').emit('admin:team_updated', { team: result.refundedTeam });
@@ -834,7 +1160,7 @@ router.post('/lot/reopen', requireSuperAdmin, async (req, res) => {
       target: problemId,
       details: { refundedTeamId: result.refundedTeam?.teamId || null },
     });
-    return res.json({ lot: result.lot, problems });
+    return res.json({ lot: result.lot, problems: adminProblems });
   } catch (err) {
     if (err instanceof AuctionError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -849,15 +1175,18 @@ router.post('/lots/requeue-unsold', requireSuperAdmin, async (req, res) => {
   try {
     const { discountPercent = 0 } = req.body || {};
     const result = await requeueUnsoldAtomic({ discountPercent });
-    const problems = await getQueueSnapshot();
-    req.app.get('io')?.emit('queue:updated', { problems });
+    const [adminProblems, publicProblems] = await Promise.all([
+      getAdminCatalogSnapshot(),
+      getPublicQueueSnapshot(),
+    ]);
+    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,
       action: 'UNSOLD_REQUEUED',
       details: result,
     });
-    return res.json({ ...result, problems });
+    return res.json({ ...result, problems: adminProblems });
   } catch (err) {
     if (err instanceof AuctionError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });

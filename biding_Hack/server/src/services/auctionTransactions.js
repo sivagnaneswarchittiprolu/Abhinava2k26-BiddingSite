@@ -10,6 +10,8 @@ import {
   computeNextEndsAt,
   getEffectiveBaseBid,
 } from '../utils/bidSlabs.js';
+import { evaluateBidEligibility } from '../utils/ownershipRules.js';
+import { WON_BRIEF_FIELDS } from './auctionBroadcaster.js';
 
 export class AuctionError extends Error {
   constructor(message, statusCode = 400, code = 'AUCTION_ERROR') {
@@ -38,15 +40,15 @@ async function runTransaction(work) {
  */
 export async function computeLotEligibility(lot, config, session = null) {
   if (!lot || lot.status !== 'LIVE') {
-    return { eligibleCount: 0, ignoredCount: 0, totalParticipants: 0, maxCap: config.maxProblemsPerTeam || 2 };
+    return { eligibleCount: 0, ignoredCount: 0, totalParticipants: 0, maxCap: config.maxProblemsPerTeam || 3 };
   }
 
-  const maxCap = config.maxProblemsPerTeam || 2;
   const nextBid = getNextBidAmount(lot, config);
   const ignoredSet = new Set(lot.ignoredTeams || []);
 
   const teams = await Team.find({ role: 'PARTICIPANT', isVerified: { $ne: false } })
     .select('teamId totalBudget spentBudget lockedBudget wonProblems')
+    .populate('wonProblems', 'difficulty')
     .session(session)
     .lean();
 
@@ -54,10 +56,15 @@ export async function computeLotEligibility(lot, config, session = null) {
   for (const t of teams) {
     if (t.teamId === lot.leadingTeamId) continue;
     if (ignoredSet.has(t.teamId)) continue;
-    if ((t.wonProblems?.length || 0) >= maxCap) continue;
     const avail = Math.max(0, t.totalBudget - t.spentBudget - t.lockedBudget);
-    if (avail < nextBid) continue;
-    eligibleCount += 1;
+    const check = evaluateBidEligibility({
+      wonProblems: t.wonProblems || [],
+      lot,
+      config,
+      availableBudget: avail,
+      nextBid,
+    });
+    if (check.allowed) eligibleCount += 1;
   }
 
   return {
@@ -65,7 +72,7 @@ export async function computeLotEligibility(lot, config, session = null) {
     ignoredCount: ignoredSet.size,
     totalParticipants: teams.length,
     nextBid,
-    maxCap,
+    maxCap: config.maxProblemsPerTeam || 3,
   };
 }
 
@@ -92,7 +99,9 @@ export async function placeBidAtomic({ teamId, problemId }) {
       throw new AuctionError('Bidding window for this lot has expired.', 409, 'TIMER_EXPIRED');
     }
 
-    const team = await Team.findOne({ teamId }).session(session);
+    const team = await Team.findOne({ teamId })
+      .populate('wonProblems', 'difficulty')
+      .session(session);
     if (!team || team.role !== 'PARTICIPANT') {
       throw new AuctionError('Only participant teams may place bids.', 403, 'FORBIDDEN_ROLE');
     }
@@ -105,13 +114,8 @@ export async function placeBidAtomic({ teamId, problemId }) {
       );
     }
 
-    const effectiveCap = config.maxProblemsPerTeam || 2;
-    if (team.wonProblems.length >= effectiveCap) {
-      throw new AuctionError(
-        `Team has already won the maximum of ${effectiveCap} problems.`,
-        403,
-        'MAX_PROBLEMS_WON'
-      );
+    if (lot.pool === 'RESERVE') {
+      throw new AuctionError('Reserve Vault statements must be approved by an admin before bidding.', 403, 'RESERVE_LOCKED');
     }
 
     if (lot.ignoredTeams.includes(team.teamId)) {
@@ -127,12 +131,16 @@ export async function placeBidAtomic({ teamId, problemId }) {
     const nextBid = getNextBidAmount(lot, config);
 
     const availableBudget = team.totalBudget - team.spentBudget - team.lockedBudget;
-    if (availableBudget < nextBid) {
-      throw new AuctionError(
-        `Insufficient available budget (${availableBudget}) for bid of ${nextBid}.`,
-        409,
-        'INSUFFICIENT_BUDGET'
-      );
+    const ruleCheck = evaluateBidEligibility({
+      wonProblems: team.wonProblems || [],
+      lot,
+      config,
+      availableBudget,
+      nextBid,
+    });
+    if (!ruleCheck.allowed) {
+      const status = ['INSUFFICIENT_BUDGET', 'MANDATORY_RESERVE_GUARD'].includes(ruleCheck.code) ? 409 : 403;
+      throw new AuctionError(ruleCheck.reason, status, ruleCheck.code);
     }
 
     const previousLeaderId = lot.leadingTeamId;
@@ -152,7 +160,7 @@ export async function placeBidAtomic({ teamId, problemId }) {
       { teamId: team.teamId },
       { $inc: { lockedBudget: nextBid } },
       { new: true, session }
-    ).populate('wonProblems', 'problemId statement winningBid domainTag');
+    ).populate('wonProblems', WON_BRIEF_FIELDS);
 
     // 3. Update active Problem lot & apply anti-snipe or full reset timer
     const newEndsAt = computeNextEndsAt({
@@ -186,7 +194,7 @@ export async function placeBidAtomic({ teamId, problemId }) {
 
     const previousLeader = previousLeaderId
       ? await Team.findOne({ teamId: previousLeaderId })
-          .populate('wonProblems', 'problemId statement winningBid domainTag')
+          .populate('wonProblems', WON_BRIEF_FIELDS)
           .session(session)
       : null;
 
@@ -233,7 +241,7 @@ export async function undoLastBidAtomic() {
       { teamId: latestBid.teamId },
       { $inc: { lockedBudget: -latestBid.amount } },
       { new: true, session }
-    ).populate('wonProblems', 'problemId statement winningBid domainTag');
+    ).populate('wonProblems', WON_BRIEF_FIELDS);
 
     // Find new previous leader
     const prevBid = await BidLog.findOne({ problem: lot._id, undone: false })
@@ -251,7 +259,7 @@ export async function undoLastBidAtomic() {
         { teamId: prevBid.teamId },
         { $inc: { lockedBudget: prevBid.amount } },
         { new: true, session }
-      ).populate('wonProblems', 'problemId statement winningBid domainTag');
+      ).populate('wonProblems', WON_BRIEF_FIELDS);
     } else {
       lot.currentBid = 0;
       lot.leadingTeam = null;
@@ -309,7 +317,7 @@ export async function ignoreLotAtomic({ teamId, problemId }) {
       );
     }
 
-    const effectiveCap = config.maxProblemsPerTeam || 2;
+    const effectiveCap = config.maxProblemsPerTeam || 3;
     if (team.wonProblems.length >= effectiveCap) {
       throw new AuctionError(
         `Team has already won the maximum of ${effectiveCap} problems.`,
@@ -400,7 +408,7 @@ export async function closeLotAtomic({ problemId = null, force = false, bypassCo
           $addToSet: { wonProblems: lot._id },
         },
         { new: true, session }
-      ).populate('wonProblems', 'problemId statement winningBid domainTag');
+      ).populate('wonProblems', WON_BRIEF_FIELDS);
 
       if (updatedWinner) {
         winningTeamProfile = updatedWinner.toSafeProfile();
@@ -414,7 +422,7 @@ export async function closeLotAtomic({ problemId = null, force = false, bypassCo
 
     await lot.save({ session });
 
-    const hasPending = await Problem.exists({ status: 'PENDING' }).session(session);
+    const hasPending = await Problem.exists({ status: 'PENDING', pool: { $ne: 'RESERVE' } }).session(session);
     config.activeProblemId = null;
     if (config.autoPilotEnabled && hasPending) {
       config.nextLotAt = new Date(
@@ -470,9 +478,9 @@ export async function confirmLotSoldAtomic({ problemId = null } = {}) {
         $addToSet: { wonProblems: lot._id },
       },
       { new: true, session }
-    ).populate('wonProblems', 'problemId statement winningBid domainTag');
+    ).populate('wonProblems', WON_BRIEF_FIELDS);
 
-    const hasPending = await Problem.exists({ status: 'PENDING' }).session(session);
+    const hasPending = await Problem.exists({ status: 'PENDING', pool: { $ne: 'RESERVE' } }).session(session);
     config.activeProblemId = null;
     if (config.autoPilotEnabled && hasPending) {
       config.nextLotAt = new Date(
@@ -544,7 +552,7 @@ export async function markLotUnsoldAtomic({ problemId = null } = {}) {
         { teamId: lot.leadingTeamId },
         { $inc: { lockedBudget: -lot.currentBid } },
         { new: true, session }
-      ).populate('wonProblems', 'problemId statement winningBid domainTag');
+      ).populate('wonProblems', WON_BRIEF_FIELDS);
       if (refunded) refundedTeam = refunded.toSafeProfile();
     }
 
@@ -558,7 +566,7 @@ export async function markLotUnsoldAtomic({ problemId = null } = {}) {
     lot.remainingMsOnPause = 0;
     await lot.save({ session });
 
-    const hasPending = await Problem.exists({ status: 'PENDING' }).session(session);
+    const hasPending = await Problem.exists({ status: 'PENDING', pool: { $ne: 'RESERVE' } }).session(session);
     config.activeProblemId = null;
     if (config.autoPilotEnabled && hasPending) {
       config.nextLotAt = new Date(
@@ -600,11 +608,17 @@ export async function pushNextLotAtomic({ problemId = null } = {}) {
     }
 
     const nextLot = problemId
-      ? await Problem.findOne({ problemId, status: 'PENDING' }).session(session)
-      : await Problem.findOne({ status: 'PENDING' }).sort({ order: 1, createdAt: 1 }).session(session);
+      ? await Problem.findOne({ problemId, status: 'PENDING', pool: { $ne: 'RESERVE' } }).session(session)
+      : await Problem.findOne({ status: 'PENDING', pool: { $ne: 'RESERVE' } }).sort({ order: 1, createdAt: 1 }).session(session);
 
     if (!nextLot) {
-      throw new AuctionError('No PENDING problems remaining in the auction queue.', 404, 'QUEUE_EMPTY');
+      throw new AuctionError(
+        problemId
+          ? `Problem ${problemId} is not PENDING in the Active Pool.`
+          : 'No PENDING problems remaining in the Active Pool.',
+        404,
+        'QUEUE_EMPTY'
+      );
     }
 
     if (!config.rulesLocked) {
@@ -659,7 +673,7 @@ export async function reopenLotAtomic(problemId) {
           $pull: { wonProblems: lot._id },
         },
         { new: true, session }
-      ).populate('wonProblems', 'problemId statement winningBid domainTag');
+      ).populate('wonProblems', WON_BRIEF_FIELDS);
       if (updated) refundedTeam = updated.toSafeProfile();
     }
 

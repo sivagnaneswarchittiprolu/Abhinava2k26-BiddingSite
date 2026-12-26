@@ -1,5 +1,6 @@
 import { Play, Pause, Square, RotateCcw, ArrowRight, Check } from 'lucide-react';
 import { getSlabForBid, getEffectiveBaseBid } from '../../lib/slabs';
+import DifficultyBadge from '../DifficultyBadge';
 
 export default function StageTab({
   config,
@@ -219,9 +220,16 @@ export default function StageTab({
               )}
 
               <div className="flex items-start justify-between gap-4">
-                <p className="font-display text-xl font-medium text-ink leading-snug">
-                  {activeLot.statement}
-                </p>
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs text-muted">{activeLot.setLabel || 'Set 1'}</span>
+                    <DifficultyBadge difficulty={activeLot.difficulty} price={getEffectiveBaseBid(activeLot, config)} />
+                  </div>
+                  <p className="font-display text-xl font-semibold text-ink leading-snug">
+                    {activeLot.displayName || activeLot.statement}
+                  </p>
+                  <p className="text-xs text-muted">{activeLot.domainTag || 'General'}</p>
+                </div>
                 <span className={`font-mono text-3xl font-semibold tabular-nums shrink-0 ${isAwaitingConfirm ? 'text-brass' : isUrgent ? 'text-signal-red' : 'text-ink'}`}>
                   {isAwaitingConfirm ? 'HOLD' : `${String(secondsLeft).padStart(2, '0')}s`}
                 </span>

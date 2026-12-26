@@ -393,8 +393,11 @@ export default function TeamsTab({
                     <td className="px-3 py-3 text-right font-mono text-brass tabular-nums">{t.lockedBudget.toLocaleString()}</td>
                     <td className="px-3 py-3 text-right font-mono text-subtle tabular-nums">{t.spentBudget.toLocaleString()}</td>
                     <td className="px-3 py-3 text-right font-mono font-medium text-ink tabular-nums">{avail.toLocaleString()}</td>
-                    <td className="px-3 py-3 text-center font-mono text-muted tabular-nums">
-                      {t.wonProblems?.length || 0}/2
+                    <td className="px-3 py-3 text-center font-mono text-muted tabular-nums whitespace-nowrap">
+                      {t.wonProblems?.length || 0}/{config?.maxProblemsPerTeam || 3}
+                      <span className="text-[10px] text-brass ml-1">
+                        (G:{(t.wonProblems || []).filter((w) => w.difficulty === 'Gold').length})
+                      </span>
                     </td>
                     <td className="px-5 py-3 text-right whitespace-nowrap space-x-1">
                       {editing ? (

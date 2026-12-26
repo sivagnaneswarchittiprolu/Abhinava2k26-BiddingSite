@@ -8,7 +8,8 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "seed": "node src/scripts/seed.js",
-    "test": "node --test tests/bidSlabs.test.js tests/csv.test.js",
+    "sync-sheet": "node src/scripts/syncSheet.js",
+    "test": "node --test tests/bidSlabs.test.js tests/csv.test.js tests/ownershipAndSheet.test.js",
     "loadtest": "node src/scripts/loadTest.js"
   },
   "dependencies": {

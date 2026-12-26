@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 import { DEFAULT_BID_SLABS } from '../utils/bidSlabs.js';
+import { DEFAULT_DIFFICULTY_PRICES } from '../utils/ownershipRules.js';
+import { DEFAULT_GOOGLE_SHEET_URL } from '../utils/googleSheetParser.js';
 
 const bidSlabSchema = new mongoose.Schema(
   {
@@ -19,7 +21,12 @@ const auctionConfigSchema = new mongoose.Schema(
     },
     eventTitle: {
       type: String,
-      default: 'Abhinava — ISTE VITB',
+      default: 'Abhinava 2k26 — ISTE VITB',
+      trim: true,
+    },
+    sheetUrl: {
+      type: String,
+      default: DEFAULT_GOOGLE_SHEET_URL,
       trim: true,
     },
     totalBudget: {
@@ -34,6 +41,11 @@ const auctionConfigSchema = new mongoose.Schema(
       default: 500,
       min: 1,
     },
+    difficultyBasePrices: {
+      Gold: { type: Number, default: DEFAULT_DIFFICULTY_PRICES.Gold, min: 1 },
+      Silver: { type: Number, default: DEFAULT_DIFFICULTY_PRICES.Silver, min: 1 },
+      Bronze: { type: Number, default: DEFAULT_DIFFICULTY_PRICES.Bronze, min: 1 },
+    },
     // Legacy flat fallback (used only if bidSlabs is empty)
     bidIncrement: {
       type: Number,
@@ -41,7 +53,6 @@ const auctionConfigSchema = new mongoose.Schema(
       default: 50,
       min: 1,
     },
-    // IPL-style progressive bid increment slabs
     bidSlabs: {
       type: [bidSlabSchema],
       default: () => DEFAULT_BID_SLABS.map((s) => ({ ...s })),
@@ -68,14 +79,35 @@ const auctionConfigSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
-    // Single-round auction: every team can bid freely and win max 2 problem statements
-    maxProblemsPerTeam: {
+    // Ownership rules: mandatory 2 PS (max 3), min 1 Gold (max 2 Gold)
+    minProblemsPerTeam: {
       type: Number,
       default: 2,
       min: 1,
-      max: 2,
+      max: 3,
     },
-    // Automation controls
+    maxProblemsPerTeam: {
+      type: Number,
+      default: 3,
+      min: 1,
+      max: 5,
+    },
+    minGoldPerTeam: {
+      type: Number,
+      default: 1,
+      min: 0,
+      max: 3,
+    },
+    maxGoldPerTeam: {
+      type: Number,
+      default: 2,
+      min: 1,
+      max: 5,
+    },
+    reserveBudgetGuard: {
+      type: Boolean,
+      default: true,
+    },
     autoPilotEnabled: {
       type: Boolean,
       default: false,
@@ -122,7 +154,15 @@ export async function getOrCreateConfig(session = null) {
           baseBidAmount: Number(process.env.DEFAULT_BASE_BID || 500),
           bidIncrement: DEFAULT_BID_SLABS[0].increment,
           bidSlabs: DEFAULT_BID_SLABS.map((s) => ({ ...s })),
-          maxProblemsPerTeam: 2,
+          difficultyBasePrices: { ...DEFAULT_DIFFICULTY_PRICES },
+          minProblemsPerTeam: 2,
+          maxProblemsPerTeam: 3,
+          minGoldPerTeam: 1,
+          maxGoldPerTeam: 2,
+          reserveBudgetGuard: true,
+          timerSeconds: 15,
+          bidExtensionSeconds: 8,
+          requireAuctioneerConfirmation: true,
         },
       ],
       { session }

@@ -58,26 +58,41 @@ export default function LoginScreen({ onSuccess }) {
               Claim the problem worth building.
             </h1>
             <p className="text-base text-muted leading-relaxed max-w-md">
-              Every verified team starts with a <span className="text-ink font-medium font-mono">10,000</span> credit purse. Bid strategically across a single live round and win up to <span className="text-ink font-medium">2 problem statements</span>.
+              Every verified team starts with <span className="text-ink font-medium font-mono">10,000</span> credits. Win <span className="text-ink font-medium">2–3 statements</span> (mandatory 2, optional 3rd · <span className="text-ink font-medium">min 1 Gold, max 2 Gold</span>).
             </p>
           </div>
 
-          {/* Minimal IPL Slab Strip */}
-          <div className="pt-6 border-t border-line space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-muted">Bid increment ladder</p>
-              <p className="font-mono text-xs text-subtle">Opening bid 500</p>
-            </div>
-            <div className="grid grid-cols-5 gap-2">
-              {SLAB_PREVIEW.map((s) => (
-                <div
-                  key={s.range}
-                  className="rounded-lg border border-line bg-surface/60 px-3 py-2.5"
-                >
-                  <p className="font-mono text-sm font-semibold text-brass tabular-nums">{s.step}</p>
-                  <p className="font-mono text-[10px] text-subtle mt-0.5 tabular-nums">{s.range}</p>
+          {/* Inverted Base Price + Bid Slab Strip */}
+          <div className="pt-6 border-t border-line space-y-4">
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { label: 'Gold', sub: 'Hardest build', price: '500', color: 'text-[#F2C166]' },
+                { label: 'Silver', sub: 'Moderate', price: '1,000', color: 'text-slate-200' },
+                { label: 'Bronze', sub: 'Backup build', price: '1,500', color: 'text-[#E0A176]' },
+              ].map((d) => (
+                <div key={d.label} className="rounded-lg border border-line bg-surface/60 px-3 py-2.5">
+                  <p className={`font-mono text-xs font-semibold ${d.color}`}>{d.label}</p>
+                  <p className="font-mono text-lg font-semibold text-ink tabular-nums mt-0.5">{d.price}</p>
+                  <p className="text-[10px] text-subtle">{d.sub}</p>
                 </div>
               ))}
+            </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-muted">IPL bid increment ladder</p>
+                <p className="font-mono text-xs text-subtle">15s lot timer</p>
+              </div>
+              <div className="grid grid-cols-5 gap-2">
+                {SLAB_PREVIEW.map((s) => (
+                  <div
+                    key={s.range}
+                    className="rounded-lg border border-line bg-surface/60 px-2.5 py-2"
+                  >
+                    <p className="font-mono text-xs font-semibold text-brass tabular-nums">{s.step}</p>
+                    <p className="font-mono text-[10px] text-subtle mt-0.5 tabular-nums">{s.range}</p>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -89,11 +104,11 @@ export default function LoginScreen({ onSuccess }) {
           </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-ink">02</span>
-            <span>Bid in real time</span>
+            <span>Bid on ID & difficulty</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="font-mono text-ink">03</span>
-            <span>Win max 2 statements</span>
+            <span>Unlock full brief on win</span>
           </div>
         </div>
       </aside>

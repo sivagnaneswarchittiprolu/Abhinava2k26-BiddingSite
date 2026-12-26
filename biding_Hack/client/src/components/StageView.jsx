@@ -5,6 +5,7 @@ import { useServerCountdown } from '../hooks/useServerCountdown';
 import { getSlabForBid, getEffectiveBaseBid } from '../lib/slabs';
 import { playBidSound, playGavelSoldSound, playLotLiveSound, playTickSound } from '../lib/sound';
 import BrandMark from './BrandMark';
+import DifficultyBadge from './DifficultyBadge';
 import SoldHammerOverlay from './SoldHammerOverlay';
 
 export default function StageView({
@@ -258,13 +259,13 @@ export default function StageView({
             {/* Left Hero Column */}
             <div className="lg:col-span-8 space-y-10">
               <div className="flex items-center justify-between gap-6">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="font-mono text-lg font-semibold text-brass">
                     {activeLot.problemId}
                   </span>
                   <span className="text-subtle">·</span>
-                  <span className="text-sm text-muted">{activeLot.domainTag || 'General'}</span>
-                  <span className="text-subtle">·</span>
+                  <span className="font-mono text-sm text-muted">{activeLot.setLabel || 'Set 1'}</span>
+                  <DifficultyBadge difficulty={activeLot.difficulty} price={getEffectiveBaseBid(activeLot, config)} size="lg" />
                   <span className={`font-mono text-xs uppercase tracking-[0.16em] ${isUrgent ? 'text-signal-red font-semibold' : 'text-signal-green'}`}>
                     {callStatus}
                   </span>
@@ -274,9 +275,12 @@ export default function StageView({
                 </span>
               </div>
 
-              <h2 className="font-display text-3xl lg:text-[42px] font-medium leading-[1.2] tracking-[-0.02em] text-ink">
-                {activeLot.statement}
-              </h2>
+              <div className="space-y-3">
+                <h2 className="font-display text-4xl lg:text-5xl font-semibold leading-[1.15] tracking-[-0.025em] text-ink">
+                  {activeLot.displayName || activeLot.statement}
+                </h2>
+                <p className="text-lg text-muted">{activeLot.domainTag || 'General'}</p>
+              </div>
 
               <div className="grid sm:grid-cols-2 gap-10 pt-10 border-t border-line">
                 <div className="space-y-2">

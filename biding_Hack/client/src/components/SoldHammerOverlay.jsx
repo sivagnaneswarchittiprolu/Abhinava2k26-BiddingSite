@@ -121,7 +121,9 @@ export default function SoldHammerOverlay({ lot, isWinner = false, onClose, dura
         {/* Winning Details (reveal right after impact) */}
         <div className="space-y-3 animate-details-fade">
           <p className="font-mono text-xs tracking-wider text-subtle uppercase">
-            {lot.problemId} {lot.domainTag ? `· ${lot.domainTag}` : ''}
+            {lot.problemId}
+            {lot.setLabel ? ` · ${lot.setLabel}` : ''}
+            {lot.difficulty ? ` · ${lot.difficulty}` : ''}
           </p>
 
           <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink">
@@ -132,16 +134,16 @@ export default function SoldHammerOverlay({ lot, isWinner = false, onClose, dura
             {(lot.winningBid || 0).toLocaleString()}
           </p>
 
-          {lot.statement && (
+          {(lot.displayName || lot.statement) && (
             <p className="text-xs text-muted line-clamp-2 max-w-md mx-auto pt-1 leading-relaxed">
-              {lot.statement}
+              {lot.displayName || lot.statement}
             </p>
           )}
 
           {isWinner && (
             <div className="pt-2 flex justify-center">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-signal-green/40 bg-signal-greenDim px-4 py-1.5 text-xs font-semibold text-signal-green">
-                <Check className="h-3.5 w-3.5" /> Awarded to your team — added to Won
+                <Check className="h-3.5 w-3.5" /> Awarded — full brief unlocked in Won tab
               </span>
             </div>
           )}

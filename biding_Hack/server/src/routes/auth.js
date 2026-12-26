@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import rateLimit from 'express-rate-limit';
 import { Team } from '../models/Team.js';
 import { requireAuth, signToken, normalizeRole } from '../middleware/auth.js';
+import { WON_BRIEF_FIELDS } from '../services/auctionBroadcaster.js';
 
 const router = express.Router();
 
@@ -24,7 +25,7 @@ router.post('/login', loginLimiter, async (req, res) => {
     const normalizedId = String(teamId).trim().toUpperCase();
     const team = await Team.findOne({ teamId: normalizedId }).populate(
       'wonProblems',
-      'problemId statement winningBid domainTag'
+      WON_BRIEF_FIELDS
     );
 
     if (!team) {
@@ -61,7 +62,7 @@ router.get('/me', requireAuth, async (req, res) => {
   try {
     const team = await Team.findOne({ teamId: req.user.teamId }).populate(
       'wonProblems',
-      'problemId statement winningBid domainTag'
+      WON_BRIEF_FIELDS
     );
     if (!team) {
       return res.status(404).json({ error: 'Account not found.' });

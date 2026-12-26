@@ -132,6 +132,86 @@ export default function RulesSlabsTab({
               className="input-field w-full px-3 py-2 font-mono text-sm"
             />
           </div>
+          <div>
+            <label className="block text-[11px] text-muted mb-1">Gold Base</label>
+            <input
+              type="number"
+              disabled={locked}
+              value={config.difficultyBasePrices?.Gold ?? 500}
+              onChange={(e) => setConfig({ ...config, difficultyBasePrices: { ...(config.difficultyBasePrices || {}), Gold: Number(e.target.value) } })}
+              className="input-field w-full px-3 py-2 font-mono text-sm text-[#F2C166]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-muted mb-1">Silver Base</label>
+            <input
+              type="number"
+              disabled={locked}
+              value={config.difficultyBasePrices?.Silver ?? 1000}
+              onChange={(e) => setConfig({ ...config, difficultyBasePrices: { ...(config.difficultyBasePrices || {}), Silver: Number(e.target.value) } })}
+              className="input-field w-full px-3 py-2 font-mono text-sm text-slate-200"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-muted mb-1">Bronze Base</label>
+            <input
+              type="number"
+              disabled={locked}
+              value={config.difficultyBasePrices?.Bronze ?? 1500}
+              onChange={(e) => setConfig({ ...config, difficultyBasePrices: { ...(config.difficultyBasePrices || {}), Bronze: Number(e.target.value) } })}
+              className="input-field w-full px-3 py-2 font-mono text-sm text-[#E0A176]"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] text-muted mb-1">Min / Max PS</label>
+            <div className="flex gap-1.5">
+              <input
+                type="number"
+                disabled={locked}
+                value={config.minProblemsPerTeam ?? 2}
+                onChange={(e) => setConfig({ ...config, minProblemsPerTeam: Number(e.target.value) })}
+                className="input-field w-full px-2 py-2 font-mono text-xs text-center"
+              />
+              <input
+                type="number"
+                disabled={locked}
+                value={config.maxProblemsPerTeam ?? 3}
+                onChange={(e) => setConfig({ ...config, maxProblemsPerTeam: Number(e.target.value) })}
+                className="input-field w-full px-2 py-2 font-mono text-xs text-center"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-[11px] text-muted mb-1">Min / Max Gold</label>
+            <div className="flex gap-1.5">
+              <input
+                type="number"
+                disabled={locked}
+                value={config.minGoldPerTeam ?? 1}
+                onChange={(e) => setConfig({ ...config, minGoldPerTeam: Number(e.target.value) })}
+                className="input-field w-full px-2 py-2 font-mono text-xs text-center"
+              />
+              <input
+                type="number"
+                disabled={locked}
+                value={config.maxGoldPerTeam ?? 2}
+                onChange={(e) => setConfig({ ...config, maxGoldPerTeam: Number(e.target.value) })}
+                className="input-field w-full px-2 py-2 font-mono text-xs text-center"
+              />
+            </div>
+          </div>
+          <div className="col-span-2">
+            <label className="input-field flex items-center gap-2 px-3 py-2 text-xs text-muted w-full cursor-pointer">
+              <input
+                type="checkbox"
+                disabled={!isSuperAdmin}
+                checked={config.reserveBudgetGuard !== false}
+                onChange={(e) => setConfig({ ...config, reserveBudgetGuard: e.target.checked })}
+                className="accent-brass"
+              />
+              <span>Reserve minimum credits for mandatory picks (prevents self-lockout)</span>
+            </label>
+          </div>
           <div className="col-span-2 flex flex-wrap gap-2">
             <label className="input-field flex items-center gap-2 px-3 py-2 text-xs text-muted flex-1 min-w-[160px] cursor-pointer">
               <input

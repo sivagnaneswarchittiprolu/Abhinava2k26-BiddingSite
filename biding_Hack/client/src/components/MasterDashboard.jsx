@@ -39,7 +39,13 @@ export default function MasterDashboard({
     timerMode: 'anti_snipe',
     bidExtensionSeconds: 8,
     requireAuctioneerConfirmation: true,
-    maxProblemsPerTeam: 2,
+    minProblemsPerTeam: 2,
+    maxProblemsPerTeam: 3,
+    minGoldPerTeam: 1,
+    maxGoldPerTeam: 2,
+    reserveBudgetGuard: true,
+    difficultyBasePrices: { Gold: 500, Silver: 1000, Bronze: 1500 },
+    sheetUrl: 'https://docs.google.com/spreadsheets/d/14G6dT0nMNGeoGNBdZRwr9QxCHAqFZU9jG_WAtijsOvk/edit?gid=2002#gid=2002',
     autoPilotEnabled: false,
     interLotCooldownSeconds: 10,
     autoCloseOnAllIgnored: true,
@@ -47,6 +53,7 @@ export default function MasterDashboard({
     nextLotAt: null,
   });
   const [problems, setProblems] = useState([]);
+  const [reserveRequests, setReserveRequests] = useState([]);
   const [teams, setTeams] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [activeLot, setActiveLot] = useState(null);
@@ -89,6 +96,7 @@ export default function MasterDashboard({
       ]);
       if (masterData.config) setConfig(masterData.config);
       if (masterData.problems) setProblems(masterData.problems);
+      if (masterData.reserveRequests) setReserveRequests(masterData.reserveRequests);
       if (masterData.teams) setTeams(masterData.teams);
       if (masterData.auditLogs) setAuditLogs(masterData.auditLogs);
       if (masterData.presence) setPresence(masterData.presence);
@@ -161,7 +169,17 @@ export default function MasterDashboard({
       if (lot?.status === 'SOLD') setSoldCelebration(lot);
     };
     const onQueueUpdated = ({ problems: nextProblems }) => {
-      if (nextProblems) setProblems(nextProblems);
+      if (nextProblems) {
+        // Keep Reserve Vault items in admin state — re-fetch full admin catalog quietly
+        apiRequest('/api/master/state', { token })
+          .then((d) => d.problems && setProblems(d.problems))
+          .catch(() => {});
+      }
+    };
+    const onReserveRequestCreated = ({ request }) => {
+      if (!request) return;
+      setReserveRequests((prev) => [request, ...prev]);
+      showToast('info', `Reserve request: ${request.problemId} from ${request.teamName}`);
     };
     const onConfigUpdated = ({ config: nextConfig }) => {
       if (nextConfig) setConfig(nextConfig);
@@ -194,6 +212,7 @@ export default function MasterDashboard({
     socket.on('lot:resumed_from_confirmation', onResumedFromConfirmation);
     socket.on('lot:closed', onLotClosed);
     socket.on('queue:updated', onQueueUpdated);
+    socket.on('reserve:request_created', onReserveRequestCreated);
     socket.on('config:updated', onConfigUpdated);
     socket.on('admin:team_updated', onTeamUpdated);
     socket.on('admin:team_deleted', onTeamDeleted);
@@ -212,6 +231,7 @@ export default function MasterDashboard({
       socket.off('lot:resumed_from_confirmation', onResumedFromConfirmation);
       socket.off('lot:closed', onLotClosed);
       socket.off('queue:updated', onQueueUpdated);
+      socket.off('reserve:request_created', onReserveRequestCreated);
       socket.off('config:updated', onConfigUpdated);
       socket.off('admin:team_updated', onTeamUpdated);
       socket.off('admin:team_deleted', onTeamDeleted);
@@ -305,6 +325,13 @@ export default function MasterDashboard({
       interLotCooldownSeconds: Number(config.interLotCooldownSeconds),
       autoCloseOnAllIgnored: Boolean(config.autoCloseOnAllIgnored),
       requireAuctioneerConfirmation: config.requireAuctioneerConfirmation !== false,
+      minProblemsPerTeam: Number(config.minProblemsPerTeam ?? 2),
+      maxProblemsPerTeam: Number(config.maxProblemsPerTeam ?? 3),
+      minGoldPerTeam: Number(config.minGoldPerTeam ?? 1),
+      maxGoldPerTeam: Number(config.maxGoldPerTeam ?? 2),
+      reserveBudgetGuard: config.reserveBudgetGuard !== false,
+      difficultyBasePrices: config.difficultyBasePrices,
+      sheetUrl: config.sheetUrl,
       rulesLocked: lockAfterSave ? true : config.rulesLocked,
     };
     const res = await runAction(
@@ -418,12 +445,46 @@ export default function MasterDashboard({
     }
   };
 
+  const handleSyncGoogleSheet = async (sheetUrl) => {
+    const res = await runAction(
+      'sync',
+      () => apiRequest('/api/master/sync-google-sheet', { method: 'POST', token, body: { sheetUrl } }),
+      null
+    );
+    if (res?.problems) {
+      setProblems(res.problems);
+      if (res.config) setConfig(res.config);
+      showToast('success', `Synced ${res.activeCount} Active + ${res.reserveCount} Reserve (${res.inserted} new, ${res.updated} updated)`);
+    }
+  };
+
+  const handleMovePool = async (problemId, pool) => {
+    const res = await runAction(
+      'pool',
+      () => apiRequest(`/api/master/problems/${encodeURIComponent(problemId)}/pool`, { method: 'POST', token, body: { pool } }),
+      pool === 'ACTIVE' ? `Moved ${problemId} to Active Pool` : `Moved ${problemId} to Reserve Vault`
+    );
+    if (res?.problems) setProblems(res.problems);
+  };
+
+  const handleReviewRequest = async (requestId, action) => {
+    const res = await runAction(
+      'review',
+      () => apiRequest(`/api/master/reserve-requests/${requestId}/review`, { method: 'POST', token, body: { action } }),
+      action === 'APPROVE' ? 'Approved & moved to Active Pool!' : 'Request rejected'
+    );
+    if (res?.problems) setProblems(res.problems);
+    if (res?.reserveRequests) setReserveRequests(res.reserveRequests);
+  };
+
   const counts = {
-    PENDING: problems.filter((p) => p.status === 'PENDING').length,
+    PENDING: problems.filter((p) => p.pool !== 'RESERVE' && p.status === 'PENDING').length,
     LIVE: problems.filter((p) => p.status === 'LIVE' || p.status === 'AWAITING_CONFIRMATION').length,
     SOLD: problems.filter((p) => p.status === 'SOLD').length,
-    UNSOLD: problems.filter((p) => p.status === 'UNSOLD').length,
+    UNSOLD: problems.filter((p) => p.pool !== 'RESERVE' && p.status === 'UNSOLD').length,
   };
+
+  const pendingReqCount = reserveRequests.filter((r) => r.status === 'PENDING').length;
 
   const verifiedCount = teams.filter((t) => t.isVerified !== false).length;
   const pendingVerifyCount = teams.length - verifiedCount;
@@ -431,7 +492,7 @@ export default function MasterDashboard({
 
   const navItems = [
     { id: 'stage', label: 'Stage', icon: Radio, badge: activeLot ? 'LIVE' : null, badgeLive: true },
-    { id: 'queue', label: 'Problems', icon: ListOrdered, badge: problems.length || null },
+    { id: 'queue', label: 'Problems', icon: ListOrdered, badge: pendingReqCount > 0 ? `${pendingReqCount} req` : problems.length || null, badgeLive: pendingReqCount > 0 },
     { id: 'teams', label: 'Teams', icon: Users, badge: pendingVerifyCount > 0 ? `${pendingVerifyCount}!` : teams.length || null },
     { id: 'rules', label: 'Rules & slabs', icon: Sliders, badge: config.rulesLocked ? 'Locked' : null },
     { id: 'logs', label: 'Logs & export', icon: History, badge: null },
@@ -572,7 +633,7 @@ export default function MasterDashboard({
             <h1 className="font-display text-base font-semibold text-ink">{activeNav?.label}</h1>
             <span className="text-subtle">·</span>
             <span className="font-mono text-xs text-muted">
-              Win max {config.maxProblemsPerTeam || 2} · Base {(config.baseBidAmount || 500).toLocaleString()}
+              Win {config.minProblemsPerTeam ?? 2}–{config.maxProblemsPerTeam ?? 3} · Gold {config.minGoldPerTeam ?? 1}–{config.maxGoldPerTeam ?? 2}
             </span>
           </div>
           <div className="flex items-center gap-4 text-xs text-muted">
@@ -612,16 +673,20 @@ export default function MasterDashboard({
           {activeTab === 'queue' && (
             <QueueTab
               problems={problems}
+              reserveRequests={reserveRequests}
+              sheetUrl={config.sheetUrl}
               activeLot={activeLot}
               isSuperAdmin={isSuperAdmin}
               busyAction={busyAction}
               parsingFile={parsingFile}
-              onUploadPdf={handleUploadPdf}
+              onSyncGoogleSheet={handleSyncGoogleSheet}
               onUploadCsv={handleUploadCsv}
               onSaveQueue={handleSaveQueue}
               onPushSpecific={(problemId) =>
                 runAction('push', () => apiRequest('/api/master/lot/push-next', { method: 'POST', token, body: { problemId } }), `${problemId} is live`)
               }
+              onMovePool={handleMovePool}
+              onReviewRequest={handleReviewRequest}
               onReorderQueue={handleReorderQueue}
               onDeleteProblem={handleDeleteProblem}
               onReopenLot={async (problemId) => {

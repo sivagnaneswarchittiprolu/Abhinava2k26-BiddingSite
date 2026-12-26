@@ -11,6 +11,7 @@ import {
   AuctionError,
 } from '../services/auctionTransactions.js';
 import {
+  sanitizePublicLot,
   emitBidUpdated,
   emitLotIgnored,
   emitLotAwaitingConfirmation,
@@ -155,7 +156,7 @@ export async function initSocketServer(httpServer, corsOptions) {
           }
         }
 
-        return ack?.({ ok: true, lot: result.lot });
+        return ack?.({ ok: true, lot: sanitizePublicLot(result.lot) });
       } catch (err) {
         if (err instanceof AuctionError) {
           return ack?.({ ok: false, error: err.message, code: err.code });
