@@ -117,6 +117,7 @@ export default function MasterDashboard({
     if (!socket) return undefined;
 
     const onLotLive = ({ lot, config: nextConfig, problems: nextProblems, eligibility: nextElig, serverNow }) => {
+      setSoldCelebration(null);
       setActiveLot(lot);
       if (nextConfig) setConfig(nextConfig);
       if (nextProblems) setProblems(nextProblems);
@@ -743,7 +744,7 @@ export default function MasterDashboard({
       <SoldHammerOverlay
         lot={soldCelebration}
         onClose={() => setSoldCelebration(null)}
-        durationMs={3800}
+        durationMs={3200}
       />
 
       {/* Floating Toast */}

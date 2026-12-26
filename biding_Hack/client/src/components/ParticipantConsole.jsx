@@ -115,6 +115,7 @@ export default function ParticipantConsole({
     if (!socket) return undefined;
 
     const onLotLive = ({ lot, config: nextConfig, problems: nextProblems, serverNow }) => {
+      setSoldCelebration(null);
       setActiveLot(lot);
       setConfirmIgnore(false);
       setNextLotAt(null);
@@ -894,7 +895,7 @@ export default function ParticipantConsole({
         lot={soldCelebration}
         isWinner={Boolean(soldCelebration && soldCelebration.winningTeamId === team?.teamId)}
         onClose={() => setSoldCelebration(null)}
-        durationMs={soldCelebration?.winningTeamId === team?.teamId ? 5800 : 4200}
+        durationMs={soldCelebration?.winningTeamId === team?.teamId ? 4400 : 3200}
       />
 
       {toast.text && (

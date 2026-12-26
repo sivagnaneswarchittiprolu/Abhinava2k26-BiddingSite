@@ -391,7 +391,7 @@ export default function StageView({
       <SoldHammerOverlay
         lot={soldFlash?.status === 'SOLD' ? soldFlash : null}
         onClose={() => setSoldFlash(null)}
-        durationMs={5200}
+        durationMs={3600}
       />
     </div>
   );

@@ -1,36 +1,42 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Check, X } from 'lucide-react';
 
 /**
  * Full-screen hammer-drop SOLD celebration overlay.
- * - Shows a bespoke SVG gavel swinging down onto a sounding block
- * - Fires a shockwave ring and slams the SOLD stamp on impact
- * - Highlights "Awarded to your team" when isWinner === true
+ * Uses a single unified SVG gavel group so head and handle NEVER separate,
+ * and stores onClose in a ref so parent timer:sync re-renders NEVER reset auto-dismiss.
  */
-export default function SoldHammerOverlay({ lot, isWinner = false, onClose, durationMs = 4600 }) {
+export default function SoldHammerOverlay({ lot, isWinner = false, onClose, durationMs = 3400 }) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const lotKey = lot?.status === 'SOLD' ? `${lot.problemId}-${lot.winningBid}` : null;
+
   useEffect(() => {
-    if (!lot) return undefined;
-    const t = setTimeout(() => onClose?.(), durationMs);
+    if (!lotKey) return undefined;
+    const t = setTimeout(() => onCloseRef.current?.(), durationMs);
     const onKey = (e) => {
-      if (e.key === 'Escape' || e.key === 'Enter') onClose?.();
+      if (e.key === 'Escape' || e.key === 'Enter') onCloseRef.current?.();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       clearTimeout(t);
       window.removeEventListener('keydown', onKey);
     };
-  }, [lot, onClose, durationMs]);
+  }, [lotKey, durationMs]);
 
   if (!lot || lot.status !== 'SOLD') return null;
 
+  const accentColor = isWinner ? '#22C55E' : '#E5A93C';
+
   return (
     <div
-      onClick={onClose}
+      onClick={() => onCloseRef.current?.()}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#090a0c]/88 backdrop-blur-md p-6 cursor-pointer select-none"
       role="dialog"
       aria-live="assertive"
     >
-      {/* Subtle brass impact flash */}
+      {/* Subtle impact flash */}
       <div
         className={`pointer-events-none fixed inset-0 animate-impact-flash ${
           isWinner ? 'bg-signal-green' : 'bg-brass'
@@ -42,7 +48,7 @@ export default function SoldHammerOverlay({ lot, isWinner = false, onClose, dura
         className="relative w-full max-w-lg rounded-2xl border border-lineStrong bg-surface p-8 sm:p-10 text-center space-y-6 animate-overlay-reveal shadow-2xl"
       >
         <button
-          onClick={onClose}
+          onClick={() => onCloseRef.current?.()}
           className="absolute right-4 top-4 p-1.5 rounded-lg text-subtle hover:text-ink hover:bg-well transition"
           aria-label="Close"
         >
@@ -50,62 +56,60 @@ export default function SoldHammerOverlay({ lot, isWinner = false, onClose, dura
         </button>
 
         {/* Gavel + Sounding Block Stage */}
-        <div className="relative mx-auto flex h-36 w-52 items-end justify-center">
-          {/* Expanding impact shockwave */}
+        <div className="relative mx-auto flex h-40 w-60 items-end justify-center">
+          {/* Expanding shockwave ring aligned to strike point */}
           <div
-            className={`pointer-events-none absolute bottom-5 left-1/2 -ml-10 h-10 w-20 rounded-full border-2 animate-shockwave ${
+            className={`pointer-events-none absolute bottom-[22px] left-[42px] h-9 w-20 rounded-full border-2 animate-shockwave ${
               isWinner ? 'border-signal-green' : 'border-brass'
             }`}
           />
 
-          {/* Sounding Block */}
           <svg
-            width="180"
-            height="130"
-            viewBox="0 0 180 130"
+            width="220"
+            height="145"
+            viewBox="0 0 220 145"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             className="overflow-visible"
           >
-            {/* Base block */}
-            <rect x="44" y="102" width="66" height="12" rx="4" fill="#2A2E35" />
-            <rect x="34" y="112" width="86" height="10" rx="4" fill="#1D2026" stroke="rgba(255,255,255,0.12)" />
-            <rect x="52" y="100" width="50" height="3" rx="1.5" fill={isWinner ? '#22C55E' : '#E5A93C'} />
+            {/* Sounding Block (top striking plate sits at y = 112) */}
+            <rect x="42" y="112" width="60" height="3" rx="1.5" fill={accentColor} />
+            <rect x="34" y="115" width="76" height="12" rx="4" fill="#2A2E35" />
+            <rect
+              x="24"
+              y="126"
+              width="96"
+              height="11"
+              rx="4"
+              fill="#1D2026"
+              stroke="rgba(255,255,255,0.12)"
+            />
 
-            {/* Swinging Gavel */}
-            <g className="animate-gavel-swing">
-              {/* Handle */}
-              <rect
-                x="80"
-                y="68"
-                width="82"
-                height="11"
-                rx="5.5"
-                transform="rotate(24 80 68)"
-                fill="#8C6239"
-              />
-              {/* Brass grip ring */}
-              <rect
-                x="130"
-                y="90"
-                width="10"
-                height="12"
-                rx="2"
-                transform="rotate(24 130 90)"
-                fill="#E5A93C"
-              />
-              {/* Gavel Head */}
-              <g transform="rotate(24 76 62)">
-                <rect x="54" y="34" width="44" height="28" rx="6" fill="#B6804A" />
-                <rect x="50" y="32" width="10" height="32" rx="3" fill="#E5A93C" />
-                <rect x="92" y="32" width="10" height="32" rx="3" fill="#E5A93C" />
-                <rect x="64" y="34" width="24" height="4" rx="2" fill="rgba(255,255,255,0.22)" />
-              </g>
+            {/* Unified Gavel Group: swings around handle end (174, 88) */}
+            {/* At rest (0deg): mallet bottom face sits flat on striking plate y=112 */}
+            <g className="animate-gavel-swing-fixed">
+              {/* Handle passing straight through the head center */}
+              <rect x="58" y="83" width="122" height="10" rx="5" fill="#8C6239" />
+              {/* Handle end cap */}
+              <rect x="171" y="82" width="10" height="12" rx="4" fill="#6E4B2B" />
+              {/* Decorative brass grip collar */}
+              <rect x="148" y="82" width="7" height="12" rx="2" fill={accentColor} />
+              {/* Decorative brass neck band next to head */}
+              <rect x="88" y="82" width="6" height="12" rx="2" fill={accentColor} />
+
+              {/* Vertical cylindrical mallet head rigidly attached to handle (center x=72, y=88) */}
+              <rect x="56" y="64" width="32" height="48" rx="5" fill="#B6804A" />
+              {/* Top brass rim */}
+              <rect x="53" y="61" width="38" height="9" rx="3.5" fill={accentColor} />
+              {/* Bottom brass strike face (y=103..112 touches block at y=112!) */}
+              <rect x="53" y="103" width="38" height="9" rx="3.5" fill={accentColor} />
+              {/* Subtle specular highlight on head */}
+              <rect x="61" y="72" width="5" height="29" rx="2.5" fill="rgba(255,255,255,0.22)" />
             </g>
           </svg>
 
           {/* Slammed SOLD Stamp */}
-          <div className="pointer-events-none absolute right-0 top-1 animate-stamp-slam">
+          <div className="pointer-events-none absolute right-1 top-2 animate-stamp-slam">
             <span
               className={`inline-block rounded-lg border-2 px-3.5 py-1 font-mono text-lg font-bold tracking-[0.22em] uppercase ${
                 isWinner
@@ -118,7 +122,7 @@ export default function SoldHammerOverlay({ lot, isWinner = false, onClose, dura
           </div>
         </div>
 
-        {/* Winning Details (reveal right after impact) */}
+        {/* Winning Details */}
         <div className="space-y-3 animate-details-fade">
           <p className="font-mono text-xs tracking-wider text-subtle uppercase">
             {lot.problemId}

@@ -219,6 +219,33 @@
   animation: gavelSwing 950ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+/* Fixed unified gavel pivot at handle grip (174, 88) inside 220x145 viewBox */
+@keyframes gavelSwingFixed {
+  0% {
+    transform: rotate(32deg);
+  }
+  28% {
+    transform: rotate(46deg);
+  }
+  52% {
+    transform: rotate(-1.5deg);
+  }
+  62% {
+    transform: rotate(5deg);
+  }
+  74% {
+    transform: rotate(-0.5deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.animate-gavel-swing-fixed {
+  transform-origin: 174px 88px;
+  animation: gavelSwingFixed 900ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 .animate-shockwave {
   animation: shockwaveRing 1050ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
