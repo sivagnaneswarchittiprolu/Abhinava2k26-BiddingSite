@@ -5,7 +5,10 @@
  * - Every team must win at least 2 PS (mandatory) and at most 3 PS (3rd optional).
  * - Every team must win at least 1 Gold and at most 2 Gold.
  * - Inverted base prices: Gold = 500, Silver = 1,000, Bronze = 1,500.
- * - Reserve guard keeps enough credits for remaining mandatory picks (Gold base = 500).
+ * - Tier-aware reserve guard:
+ *   - Gold-locked mandatory pick still needed -> reserve Gold base (500) per required Gold slot.
+ *   - Gold quota already satisfied -> reserve highest base (Bronze = 1,500) per remaining
+ *     mandatory slot so teams keep freedom to bid on Gold, Silver, or Bronze.
  */
 
 export const DEFAULT_DIFFICULTY_PRICES = {
@@ -30,6 +33,14 @@ export function getDifficultyBasePrice(difficulty, config = null) {
 
 export function getMinGoldPrice(config = null) {
   return getDifficultyBasePrice('Gold', config);
+}
+
+export function getMaxBasePrice(config = null) {
+  return Math.max(
+    getDifficultyBasePrice('Gold', config),
+    getDifficultyBasePrice('Silver', config),
+    getDifficultyBasePrice('Bronze', config)
+  );
 }
 
 export function countTeamOwnership(wonProblems = []) {
@@ -57,6 +68,7 @@ export function evaluateBidEligibility({ wonProblems = [], lot, config, availabl
   const maxGold = Number(config?.maxGoldPerTeam ?? 2);
   const guardEnabled = config?.reserveBudgetGuard !== false;
   const goldBase = getMinGoldPrice(config);
+  const maxBase = getMaxBasePrice(config);
 
   const owned = countTeamOwnership(wonProblems);
   const lotDiff = normalizeDifficulty(lot?.difficulty);
@@ -96,11 +108,16 @@ export function evaluateBidEligibility({ wonProblems = [], lot, config, availabl
     };
   }
 
-  // Reserve minimum credits to still satisfy remaining mandatory statements (Gold base = 500)
+  // Tier-aware reserve guard:
+  // - If the team still needs mandatory Gold slot(s), reserve Gold base (500) per slot.
+  // - For remaining non-Gold-locked mandatory slot(s), reserve highest base (Bronze = 1,500)
+  //   so the team is not locked out of Silver/Bronze backups after winning Gold.
   const remainingMandatory = Math.max(0, minTotal - afterTotal);
   const stillNeedsGold = Math.max(0, minGold - afterGold);
-  const reserveSlots = Math.max(remainingMandatory, stillNeedsGold);
-  const minReserveNeeded = guardEnabled ? reserveSlots * goldBase : 0;
+  const flexibleMandatorySlots = Math.max(0, remainingMandatory - stillNeedsGold);
+  const minReserveNeeded = guardEnabled
+    ? stillNeedsGold * goldBase + flexibleMandatorySlots * maxBase
+    : 0;
   const maxSpendable = Math.max(0, availableBudget - minReserveNeeded);
 
   if (availableBudget < nextBid) {
@@ -114,10 +131,16 @@ export function evaluateBidEligibility({ wonProblems = [], lot, config, availabl
   }
 
   if (guardEnabled && nextBid > maxSpendable) {
+    const reservePurpose =
+      stillNeedsGold > 0 && flexibleMandatorySlots === 0
+        ? 'for your mandatory Gold pick'
+        : flexibleMandatorySlots > 0 && stillNeedsGold === 0
+        ? 'so you can still bid on Gold, Silver, or Bronze'
+        : 'for your remaining mandatory pick(s)';
     return {
       allowed: false,
       code: 'MANDATORY_RESERVE_GUARD',
-      reason: `Keep at least ${minReserveNeeded.toLocaleString()} credits reserved for your remaining mandatory pick(s) (max bid now: ${maxSpendable.toLocaleString()}).`,
+      reason: `Keep at least ${minReserveNeeded.toLocaleString()} credits reserved ${reservePurpose} (max bid now: ${maxSpendable.toLocaleString()}).`,
       minReserveNeeded,
       maxSpendable,
     };

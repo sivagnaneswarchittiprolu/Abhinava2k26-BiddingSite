@@ -64,28 +64,73 @@ test('Mandatory 1 Gold rule forces final 3rd slot to be Gold when team holds 0 G
   assert.equal(tryGold.allowed, true);
 });
 
-test('Minimum reserve purse guard protects remaining mandatory picks', () => {
-  // Team has 0 won, 10000 available -> winning 1st PS leaves 1 mandatory slot (needs >= 500 left)
-  const tooHigh = evaluateBidEligibility({
+test('Tier-aware reserve guard reserves 1500 after Gold and 500 when Gold is still needed', () => {
+  // 0 won, 20000 available -> bidding on GOLD first satisfies Gold quota, so reserve 1500 (Bronze base)
+  const goldTooHigh = evaluateBidEligibility({
     wonProblems: [],
-    lot: { difficulty: 'Bronze' },
+    lot: { difficulty: 'Gold' },
     config: cfg,
-    availableBudget: 10000,
-    nextBid: 9600,
+    availableBudget: 20000,
+    nextBid: 18550,
   });
-  assert.equal(tooHigh.allowed, false);
-  assert.equal(tooHigh.code, 'MANDATORY_RESERVE_GUARD');
-  assert.equal(tooHigh.minReserveNeeded, 500);
-  assert.equal(tooHigh.maxSpendable, 9500);
+  assert.equal(goldTooHigh.allowed, false);
+  assert.equal(goldTooHigh.code, 'MANDATORY_RESERVE_GUARD');
+  assert.equal(goldTooHigh.minReserveNeeded, 1500);
+  assert.equal(goldTooHigh.maxSpendable, 18500);
 
-  const ok = evaluateBidEligibility({
+  const goldOk = evaluateBidEligibility({
+    wonProblems: [],
+    lot: { difficulty: 'Gold' },
+    config: cfg,
+    availableBudget: 20000,
+    nextBid: 18500,
+  });
+  assert.equal(goldOk.allowed, true);
+
+  // 0 won, 20000 available -> bidding on SILVER/BRONZE first still needs 1 mandatory Gold (reserve 500)
+  const bronzeTooHigh = evaluateBidEligibility({
     wonProblems: [],
     lot: { difficulty: 'Bronze' },
     config: cfg,
-    availableBudget: 10000,
-    nextBid: 9500,
+    availableBudget: 20000,
+    nextBid: 19600,
   });
-  assert.equal(ok.allowed, true);
+  assert.equal(bronzeTooHigh.allowed, false);
+  assert.equal(bronzeTooHigh.code, 'MANDATORY_RESERVE_GUARD');
+  assert.equal(bronzeTooHigh.minReserveNeeded, 500);
+  assert.equal(bronzeTooHigh.maxSpendable, 19500);
+
+  const bronzeOk = evaluateBidEligibility({
+    wonProblems: [],
+    lot: { difficulty: 'Bronze' },
+    config: cfg,
+    availableBudget: 20000,
+    nextBid: 19500,
+  });
+  assert.equal(bronzeOk.allowed, true);
+
+  // Holding 1 non-Gold, bidding on 2nd Silver -> still needs 1 mandatory Gold for 3rd slot (reserve 500)
+  const secondSilverTooHigh = evaluateBidEligibility({
+    wonProblems: [{ difficulty: 'Bronze' }],
+    lot: { difficulty: 'Silver' },
+    config: cfg,
+    availableBudget: 5000,
+    nextBid: 4600,
+  });
+  assert.equal(secondSilverTooHigh.allowed, false);
+  assert.equal(secondSilverTooHigh.minReserveNeeded, 500);
+  assert.equal(secondSilverTooHigh.maxSpendable, 4500);
+
+  // Holding 1 Gold, bidding on 2nd PS (any tier) -> quota met, reserve 0
+  const secondAfterGold = evaluateBidEligibility({
+    wonProblems: [{ difficulty: 'Gold' }],
+    lot: { difficulty: 'Bronze' },
+    config: cfg,
+    availableBudget: 5000,
+    nextBid: 5000,
+  });
+  assert.equal(secondAfterGold.allowed, true);
+  assert.equal(secondAfterGold.minReserveNeeded, 0);
 });
 
 test('toGoogleSheetCsvUrl converts edit URL with gid into CSV export URL', () => {

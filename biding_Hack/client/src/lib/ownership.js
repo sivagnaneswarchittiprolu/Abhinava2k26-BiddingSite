@@ -35,6 +35,9 @@ export function evaluateBidEligibility({ wonProblems = [], lot, config, availabl
   const maxGold = Number(config?.maxGoldPerTeam ?? 2);
   const guardEnabled = config?.reserveBudgetGuard !== false;
   const goldBase = Number(config?.difficultyBasePrices?.Gold ?? 500);
+  const silverBase = Number(config?.difficultyBasePrices?.Silver ?? 1000);
+  const bronzeBase = Number(config?.difficultyBasePrices?.Bronze ?? 1500);
+  const maxBase = Math.max(goldBase, silverBase, bronzeBase);
 
   const owned = countTeamOwnership(wonProblems);
   const lotDiff = normalizeDifficulty(lot?.difficulty);
@@ -55,18 +58,26 @@ export function evaluateBidEligibility({ wonProblems = [], lot, config, availabl
 
   const remainingMandatory = Math.max(0, minTotal - afterTotal);
   const stillNeedsGold = Math.max(0, minGold - afterGold);
-  const reserveSlots = Math.max(remainingMandatory, stillNeedsGold);
-  const minReserveNeeded = guardEnabled ? reserveSlots * goldBase : 0;
+  const flexibleMandatorySlots = Math.max(0, remainingMandatory - stillNeedsGold);
+  const minReserveNeeded = guardEnabled
+    ? stillNeedsGold * goldBase + flexibleMandatorySlots * maxBase
+    : 0;
   const maxSpendable = Math.max(0, availableBudget - minReserveNeeded);
 
   if (availableBudget < nextBid) {
     return { allowed: false, code: 'INSUFFICIENT_BUDGET', reason: `Need ${nextBid.toLocaleString()} credits`, minReserveNeeded, maxSpendable };
   }
   if (guardEnabled && nextBid > maxSpendable) {
+    const reservePurpose =
+      stillNeedsGold > 0 && flexibleMandatorySlots === 0
+        ? 'for mandatory Gold'
+        : flexibleMandatorySlots > 0 && stillNeedsGold === 0
+        ? 'for G/S/B backup'
+        : 'for mandatory pick(s)';
     return {
       allowed: false,
       code: 'MANDATORY_RESERVE_GUARD',
-      reason: `Reserve ${minReserveNeeded.toLocaleString()} for mandatory pick(s) (max ${maxSpendable.toLocaleString()})`,
+      reason: `Reserve ${minReserveNeeded.toLocaleString()} ${reservePurpose} (max ${maxSpendable.toLocaleString()})`,
       minReserveNeeded,
       maxSpendable,
     };

@@ -90,7 +90,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 
 ### Rules to Keep in Mind
 - **Inverted base prices:** **Gold `500`** (hardest) · **Silver `1,000`** (moderate) · **Bronze `1,500`** (easiest backup).
-- **Mandatory reserve guard:** The app automatically holds back **`500` credits** per remaining mandatory pick (e.g., max spendable on your 1st lot is `19,500`) so you can never get stuck unable to meet your minimum of 2 statements / 1 Gold.
+- **Mandatory reserve guard (tier-aware):** When bidding on **Gold** first, the app reserves **`1,500` credits** (Bronze base — max cap `18,500`, stopping at `17,550` on the `+1,000` slab) so you can still bid on Gold, Silver, or Bronze for your 2nd pick. When bidding on **Silver or Bronze** first (or while you still owe a mandatory Gold), it reserves **`500` credits** (Gold base — max cap `19,500`).
 - **Hard caps:** You cannot bid on a 4th statement, a 3rd Gold statement, or a non-Gold statement in your final slot if you still hold `0` Gold.
 - **Cooldown:** A short `350ms` cooldown applies per team between bids to prevent accidental double-taps.
 
