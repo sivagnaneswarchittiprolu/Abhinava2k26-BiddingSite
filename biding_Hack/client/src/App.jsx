@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoginScreen from './components/LoginScreen';
 import MasterDashboard from './components/MasterDashboard';
@@ -21,15 +21,46 @@ function AppInner() {
   const [connected, setConnected] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
   const [stageMode, setStageMode] = useState(() => window.location.pathname === '/stage');
+  const [loginNotice, setLoginNotice] = useState('');
 
-  const handleLogout = () => {
+  const clearLocalSession = useCallback((noticeMessage = '') => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
-    if (socket) socket.disconnect();
-    setSocket(null);
+    setSocket((prev) => {
+      if (prev) prev.disconnect();
+      return null;
+    });
     setConnected(false);
     setToken('');
     setUser(null);
-  };
+    if (noticeMessage) setLoginNotice(noticeMessage);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    const currentToken = token || localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (currentToken) {
+      try {
+        await apiRequest('/api/auth/logout', { method: 'POST', token: currentToken });
+      } catch {
+        // Proceed with local sign-out even if token already expired/revoked
+      }
+    }
+    clearLocalSession('');
+  }, [token, clearLocalSession]);
+
+  // Sync logout / login across tabs in the same browser
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== TOKEN_STORAGE_KEY) return;
+      if (!e.newValue) {
+        clearLocalSession('You were signed out in another tab.');
+      } else if (e.newValue !== token) {
+        setToken(e.newValue);
+        setLoginNotice('');
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [token, clearLocalSession]);
 
   useEffect(() => {
     const onPop = () => setStageMode(window.location.pathname === '/stage');
@@ -56,11 +87,13 @@ function AppInner() {
       .then((data) => {
         if (!cancelled) setUser(data.user);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
-          localStorage.removeItem(TOKEN_STORAGE_KEY);
-          setToken('');
-          setUser(null);
+          clearLocalSession(
+            err?.code === 'SESSION_REVOKED' || err?.code === 'TEAM_NOT_VERIFIED'
+              ? err.message
+              : ''
+          );
         }
       })
       .finally(() => {
@@ -86,20 +119,35 @@ function AppInner() {
       sawConnectOnce = true;
     };
     const onDisconnect = () => setConnected(false);
+    const onSessionRevoked = (payload) => {
+      clearLocalSession(
+        payload?.reason || 'Your session was reset by an organizer. Please sign in again.'
+      );
+    };
+    const onConnectError = (err) => {
+      if (err?.message === 'SESSION_REVOKED') {
+        clearLocalSession('Your session was signed out or reset by an organizer. Please sign in again.');
+      }
+    };
 
     s.on('connect', onConnect);
     s.on('disconnect', onDisconnect);
+    s.on('session:revoked', onSessionRevoked);
+    s.on('connect_error', onConnectError);
 
     return () => {
       s.off('connect', onConnect);
       s.off('disconnect', onDisconnect);
+      s.off('session:revoked', onSessionRevoked);
+      s.off('connect_error', onConnectError);
       s.disconnect();
       setSocket(null);
       setConnected(false);
     };
-  }, [token, user?.teamId]);
+  }, [token, user?.teamId, clearLocalSession]);
 
   const handleLoginSuccess = (newToken, newUser) => {
+    setLoginNotice('');
     localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
     setToken(newToken);
     setUser(newUser);
@@ -117,7 +165,7 @@ function AppInner() {
   }
 
   if (!token || !user) {
-    return <LoginScreen onSuccess={handleLoginSuccess} />;
+    return <LoginScreen onSuccess={handleLoginSuccess} notice={loginNotice} />;
   }
 
   const role = normalizeRole(user.role);

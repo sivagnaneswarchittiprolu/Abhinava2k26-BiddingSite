@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { Team } from '../models/Team.js';
 
 const IS_PROD = process.env.NODE_ENV === 'production';
 const RAW_SECRET = process.env.JWT_SECRET;
@@ -39,7 +40,7 @@ export function verifyToken(token) {
   return jwt.verify(token, JWT_SECRET);
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization || '';
   const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
 
@@ -49,10 +50,38 @@ export function requireAuth(req, res, next) {
 
   try {
     const decoded = verifyToken(token);
+    const normalizedRole = normalizeRole(decoded.role);
+
+    // Enforce single active session for PARTICIPANT accounts
+    if (normalizedRole === 'PARTICIPANT') {
+      const team = await Team.findOne({ teamId: decoded.teamId })
+        .select('activeSessionId isVerified role')
+        .lean();
+      if (!team) {
+        return res.status(401).json({
+          error: 'This team account no longer exists. Please contact the ISTE desk.',
+          code: 'ACCOUNT_REMOVED',
+        });
+      }
+      if (team.isVerified === false) {
+        return res.status(403).json({
+          error: 'Your team verification was revoked. Please visit the ISTE registration desk.',
+          code: 'TEAM_NOT_VERIFIED',
+        });
+      }
+      if (!decoded.sid || !team.activeSessionId || decoded.sid !== team.activeSessionId) {
+        return res.status(401).json({
+          error: 'Your session was signed out or reset by an organizer. Please sign in again.',
+          code: 'SESSION_REVOKED',
+        });
+      }
+    }
+
     req.user = {
       role: decoded.role,
-      normalizedRole: normalizeRole(decoded.role),
+      normalizedRole,
       teamId: decoded.teamId,
+      sid: decoded.sid || null,
     };
     return next();
   } catch {

@@ -8,6 +8,7 @@ import {
   X,
   UserPlus,
   KeyRound,
+  LogOut,
   Trash2,
   Copy,
 } from 'lucide-react';
@@ -21,6 +22,7 @@ export default function TeamsTab({
   onRegisterTeam,
   onToggleVerify,
   onResetPasscode,
+  onResetSession,
   onDeleteTeam,
   onImportTeamsCsv,
   onAdjustBudget,
@@ -388,6 +390,11 @@ export default function TeamsTab({
                       >
                         {isVerified ? 'Verified' : 'Pending'}
                       </button>
+                      {t.hasActiveSession && (
+                        <span className="ml-1.5 inline-flex items-center text-[10px] font-mono px-1.5 py-0.5 rounded border border-line bg-well text-muted" title="Team currently holds an active single-device session">
+                          Locked
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-right font-mono text-muted tabular-nums">{t.totalBudget.toLocaleString()}</td>
                     <td className="px-3 py-3 text-right font-mono text-brass tabular-nums">{t.lockedBudget.toLocaleString()}</td>
@@ -425,6 +432,15 @@ export default function TeamsTab({
                         </div>
                       ) : (
                         <>
+                          {t.hasActiveSession && (
+                            <button
+                              onClick={() => onResetSession(t.teamId)}
+                              className="inline-flex p-1.5 rounded-md text-brass hover:text-amber-200 hover:bg-surface transition"
+                              title="Force logout / reset active session"
+                            >
+                              <LogOut className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             onClick={() => handleResetPass(t.teamId)}
                             className="inline-flex p-1.5 rounded-md text-subtle hover:text-brass hover:bg-surface transition"

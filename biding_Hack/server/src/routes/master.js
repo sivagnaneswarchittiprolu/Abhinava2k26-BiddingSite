@@ -840,12 +840,22 @@ router.post('/teams/:teamId/verify', async (req, res) => {
     team.isVerified = isVerified;
     team.verifiedBy = isVerified ? req.user.teamId : '';
     team.verifiedAt = isVerified ? new Date() : null;
+    if (!isVerified) {
+      team.activeSessionId = null;
+      team.activeDeviceId = null;
+      team.activeSessionStartedAt = null;
+      team.activeSessionLastSeenAt = null;
+    }
     await team.save();
 
     const profile = team.toSafeProfile();
-    req.app.get('io')?.to('role:ADMIN').emit('admin:team_updated', { team: profile });
+    const io = req.app.get('io');
+    io?.to('role:ADMIN').emit('admin:team_updated', { team: profile });
     if (!isVerified) {
-      req.app.get('io')?.to(`team:${teamId}`).emit('team:wallet_updated', { team: profile });
+      io?.to(`team:${teamId}`).emit('session:revoked', {
+        reason: 'Your team verification was revoked. Please visit the ISTE registration desk.',
+      });
+      io?.in(`team:${teamId}`).disconnectSockets(true);
     }
 
     await recordAudit({
@@ -866,12 +876,27 @@ router.post('/teams/:teamId/verify', async (req, res) => {
 router.post('/teams/:teamId/reset-passcode', async (req, res) => {
   try {
     const teamId = String(req.params.teamId).toUpperCase();
-    const team = await Team.findOne({ teamId, role: 'PARTICIPANT' });
+    const team = await Team.findOne({ teamId, role: 'PARTICIPANT' }).populate(
+      'wonProblems',
+      'problemId winningBid domainTag difficulty'
+    );
     if (!team) return res.status(404).json({ error: 'Team not found.' });
 
     const passcode = crypto.randomBytes(4).toString('hex').toUpperCase();
     team.passcodeHash = await bcrypt.hash(passcode, 8);
+    // Revoke any existing session when passcode is reset
+    team.activeSessionId = null;
+    team.activeDeviceId = null;
+    team.activeSessionStartedAt = null;
+    team.activeSessionLastSeenAt = null;
     await team.save();
+
+    const io = req.app.get('io');
+    io?.to('role:ADMIN').emit('admin:team_updated', { team: team.toSafeProfile() });
+    io?.to(`team:${teamId}`).emit('session:revoked', {
+      reason: 'Your team passcode was reset at the organizer desk. Please sign in with the new passcode.',
+    });
+    io?.in(`team:${teamId}`).disconnectSockets(true);
 
     await recordAudit({
       actorId: req.user.teamId,
@@ -889,11 +914,56 @@ router.post('/teams/:teamId/reset-passcode', async (req, res) => {
   }
 });
 
+// 9c-2. Force Reset Team Active Session (Phone died / closed tab without logging out)
+router.post('/teams/:teamId/reset-session', async (req, res) => {
+  try {
+    const teamId = String(req.params.teamId).toUpperCase();
+    const team = await Team.findOne({ teamId, role: 'PARTICIPANT' }).populate(
+      'wonProblems',
+      'problemId winningBid domainTag difficulty'
+    );
+    if (!team) return res.status(404).json({ error: 'Team not found.' });
+
+    const hadSession = Boolean(team.activeSessionId);
+    team.activeSessionId = null;
+    team.activeDeviceId = null;
+    team.activeSessionStartedAt = null;
+    team.activeSessionLastSeenAt = null;
+    await team.save();
+
+    const profile = team.toSafeProfile();
+    const io = req.app.get('io');
+    io?.to('role:ADMIN').emit('admin:team_updated', { team: profile });
+    if (hadSession) {
+      io?.to(`team:${teamId}`).emit('session:revoked', {
+        reason: 'Your active session was reset by the ISTE desk. You can now sign in again.',
+      });
+      io?.in(`team:${teamId}`).disconnectSockets(true);
+    }
+
+    await recordAudit({
+      actorId: req.user.teamId,
+      actorRole: req.user.normalizedRole,
+      action: 'TEAM_SESSION_RESET',
+      target: teamId,
+      details: { hadSession },
+    });
+
+    return res.json({ team: profile, hadSession });
+  } catch (err) {
+    console.error('[MASTER] Reset session error:', err);
+    return res.status(500).json({ error: 'Failed to reset team session.' });
+  }
+});
+
 // 9d. Delete Team (Only if no won problems and not leading live lot)
 router.delete('/teams/:teamId', requireSuperAdmin, async (req, res) => {
   try {
     const teamId = String(req.params.teamId).toUpperCase();
-    const team = await Team.findOne({ teamId, role: 'PARTICIPANT' });
+    const team = await Team.findOne({ teamId, role: 'PARTICIPANT' }).populate(
+      'wonProblems',
+      'problemId winningBid domainTag difficulty'
+    );
     if (!team) return res.status(404).json({ error: 'Team not found.' });
 
     if (team.wonProblems.length > 0) {
@@ -905,7 +975,12 @@ router.delete('/teams/:teamId', requireSuperAdmin, async (req, res) => {
     }
 
     await Team.deleteOne({ _id: team._id });
-    req.app.get('io')?.to('role:ADMIN').emit('admin:team_deleted', { teamId });
+    const io = req.app.get('io');
+    io?.to(`team:${teamId}`).emit('session:revoked', {
+      reason: 'This team account was removed by an organizer.',
+    });
+    io?.in(`team:${teamId}`).disconnectSockets(true);
+    io?.to('role:ADMIN').emit('admin:team_deleted', { teamId });
 
     await recordAudit({
       actorId: req.user.teamId,

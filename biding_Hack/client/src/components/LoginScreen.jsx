@@ -12,7 +12,24 @@ const SLAB_PREVIEW = [
   { range: '15k+', step: '+1,000' },
 ];
 
-export default function LoginScreen({ onSuccess }) {
+const DEVICE_STORAGE_KEY = 'hackbid_device_id';
+
+function getOrCreateClientDeviceId() {
+  try {
+    let existing = localStorage.getItem(DEVICE_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{12,128}$/.test(existing)) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 14)}`;
+    localStorage.setItem(DEVICE_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return undefined;
+  }
+}
+
+export default function LoginScreen({ onSuccess, notice = '' }) {
   const [teamId, setTeamId] = useState('');
   const [passcode, setPasscode] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -24,10 +41,18 @@ export default function LoginScreen({ onSuccess }) {
     setError('');
     setLoading(true);
     try {
+      const deviceId = getOrCreateClientDeviceId();
       const data = await apiRequest('/api/auth/login', {
         method: 'POST',
-        body: { teamId: teamId.trim(), passcode: passcode.trim() },
+        body: { teamId: teamId.trim(), passcode: passcode.trim(), deviceId },
       });
+      if (data.deviceId) {
+        try {
+          localStorage.setItem(DEVICE_STORAGE_KEY, data.deviceId);
+        } catch {
+          // ignore storage restrictions
+        }
+      }
       onSuccess(data.token, data.user);
     } catch (err) {
       setError(err.message || 'Invalid credentials.');
@@ -179,6 +204,13 @@ export default function LoginScreen({ onSuccess }) {
               </div>
             </div>
 
+            {!error && notice && (
+              <div className="flex items-start gap-2.5 rounded-lg border border-brass-border bg-brass-dim px-3.5 py-2.5 text-xs text-amber-100 leading-relaxed">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-brass" />
+                <span>{notice}</span>
+              </div>
+            )}
+
             {error && (
               <div className="flex items-start gap-2.5 rounded-lg border border-signal-red/30 bg-signal-redDim px-3.5 py-2.5 text-xs text-red-200 leading-relaxed">
                 <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-signal-red" />
@@ -197,7 +229,7 @@ export default function LoginScreen({ onSuccess }) {
           </form>
 
           <p className="pt-4 border-t border-line text-xs text-subtle leading-relaxed">
-            Unverified teams cannot enter. Visit the ISTE check-in desk if your passcode is missing or pending verification.
+            Strict single-session access: <span className="text-muted">one active login per team</span> and <span className="text-muted">one login per device</span>. Visit the ISTE check-in desk if your passcode is missing or your session needs a reset.
           </p>
         </div>
       </main>

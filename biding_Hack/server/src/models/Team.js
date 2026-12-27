@@ -76,11 +76,40 @@ const teamSchema = new mongoose.Schema(
         ref: 'Problem',
       },
     ],
+    // Strict single-session enforcement for PARTICIPANT teams (1 login/team + 1 login/device)
+    activeSessionId: {
+      type: String,
+      default: null,
+    },
+    activeDeviceId: {
+      type: String,
+      default: null,
+    },
+    activeSessionStartedAt: {
+      type: Date,
+      default: null,
+    },
+    activeSessionLastSeenAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,
     toJSON: { virtuals: true },
     toObject: { virtuals: true },
+  }
+);
+
+// Atomic DB guarantee: a single deviceId cannot hold two active PARTICIPANT sessions simultaneously
+teamSchema.index(
+  { activeDeviceId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      activeDeviceId: { $type: 'string' },
+      role: 'PARTICIPANT',
+    },
   }
 );
 
@@ -105,6 +134,9 @@ teamSchema.methods.toSafeProfile = function () {
     lockedBudget: this.lockedBudget,
     availableBudget: Math.max(0, this.totalBudget - this.spentBudget - this.lockedBudget),
     wonProblems: this.wonProblems,
+    hasActiveSession: Boolean(this.activeSessionId),
+    activeSessionStartedAt: this.activeSessionStartedAt || null,
+    activeSessionLastSeenAt: this.activeSessionLastSeenAt || null,
   };
 };
 

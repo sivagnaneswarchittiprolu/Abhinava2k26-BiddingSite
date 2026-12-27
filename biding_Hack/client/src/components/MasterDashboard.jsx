@@ -400,6 +400,15 @@ export default function MasterDashboard({
     return res?.credentials || null;
   };
 
+  const handleResetSession = async (teamId) => {
+    const res = await runAction(
+      'resetsess',
+      () => apiRequest(`/api/master/teams/${encodeURIComponent(teamId)}/reset-session`, { method: 'POST', token }),
+      `Session reset for ${teamId}`
+    );
+    if (res?.team) setTeams((prev) => prev.map((t) => (t.teamId === teamId ? { ...t, ...res.team } : t)));
+  };
+
   const handleDeleteTeam = async (teamId) => {
     const res = await runAction(
       'delteam',
@@ -712,6 +721,7 @@ export default function MasterDashboard({
               onRegisterTeam={handleRegisterTeam}
               onToggleVerify={handleToggleVerify}
               onResetPasscode={handleResetPasscode}
+              onResetSession={handleResetSession}
               onDeleteTeam={handleDeleteTeam}
               onImportTeamsCsv={handleImportTeamsCsv}
               onAdjustBudget={handleAdjustBudget}

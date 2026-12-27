@@ -1,6 +1,7 @@
 import { Server } from 'socket.io';
 import { verifyToken, normalizeRole, ADMIN_ROLES, DISPLAY_ROLES } from '../middleware/auth.js';
 import { Problem } from '../models/Problem.js';
+import { Team } from '../models/Team.js';
 import { getOrCreateConfig } from '../models/AuctionConfig.js';
 import {
   placeBidAtomic,
@@ -81,18 +82,31 @@ export async function initSocketServer(httpServer, corsOptions) {
 
   io.getPresencePayload = getPresencePayload;
 
-  // JWT Socket Authentication
-  io.use((socket, next) => {
+  // JWT + Single-Session Socket Authentication
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) {
       return next(new Error('Unauthorized: missing token'));
     }
     try {
       const decoded = verifyToken(token);
+      const normalizedRole = normalizeRole(decoded.role);
+      if (normalizedRole === 'PARTICIPANT') {
+        const team = await Team.findOne({ teamId: decoded.teamId })
+          .select('activeSessionId isVerified')
+          .lean();
+        if (!team || team.isVerified === false) {
+          return next(new Error('Unauthorized: account unavailable or unverified'));
+        }
+        if (!decoded.sid || !team.activeSessionId || decoded.sid !== team.activeSessionId) {
+          return next(new Error('SESSION_REVOKED'));
+        }
+      }
       socket.user = {
         role: decoded.role,
-        normalizedRole: normalizeRole(decoded.role),
+        normalizedRole,
         teamId: decoded.teamId,
+        sid: decoded.sid || null,
       };
       return next();
     } catch {

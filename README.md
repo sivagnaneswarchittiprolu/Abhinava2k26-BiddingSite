@@ -79,7 +79,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 
 ## How to Bid (Participant Guide)
 
-1. **Log in:** Open https://65-2-37-145.sslip.io and sign in with your verified **Team ID** and **Passcode** (use one device to bid so you don't accidentally outbid yourself, or watch together on multiple screens). Unverified teams must check in at the organizer desk first.
+1. **Log in (strict 1-team / 1-device rule):** Open https://65-2-37-145.sslip.io and sign in with your verified **Team ID** and **Passcode**. Only **one active login per team** and **one login per device** are allowed — teammates trying to log in elsewhere see a friendly message. If your phone dies or you closed the tab without logging out, visit the ISTE desk to reset your session. Unverified teams must check in at the organizer desk first.
 2. **Track your purse & quota:** Your top bar shows your **`20,000`-credit** starting purse split into **Available**, **Locked** (highest live bid), and **Spent**, plus your ownership targets (**2 mandatory / 3 max**, **1 Gold min / 2 Gold max**).
 3. **Preview what's live & coming up:** Open the **Queue** tab to search upcoming **Active Pool** statements by ID, name, set, domain, or difficulty (`Gold`, `Silver`, `Bronze`). Only metadata is shown during bidding—full **real-world scenarios, research gaps, and evaluation baselines** unlock on your **Won** tab right after you win.
 4. **Place a bid:** When a lot is live, click **Open bid · \<amount\>** (first bid) or **Place bid · \<amount\>**, or press **`Space` / `B`**. Increments scale automatically by the current bid slab. Bids within the last `8s` reset the `15s` timer back to `8s` (anti-snipe protection).
@@ -205,7 +205,8 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
 | `DISPLAY` | `STAGE` | Read-only `/stage` auditorium broadcast view |
 | `PARTICIPANT` | `TEAM_XXX` | Bid/pass on live lots once verified (`isVerified: true`) |
 
-**Verification invariant:** Unverified teams receive `403 TEAM_NOT_VERIFIED` on both `POST /api/auth/login` and bidding/passing actions, and are excluded from eligible-bidder auto-close counts.
+- **Verification & single-session rules:** Unverified teams receive `403 TEAM_NOT_VERIFIED`. Participant accounts enforce **one active login per team** (`409 TEAM_ALREADY_LOGGED_IN`) and **one active login per device** (`409 DEVICE_ALREADY_LOGGED_IN`, backed by an `HttpOnly` device cookie + client device ID + MongoDB partial unique index). Organizers can force-logout a stuck team anytime via the **Reset session** button in the **Teams** tab (also triggered automatically on passcode reset, unverify, or delete). Admin/Auctioneer/Stage accounts stay flexible for backup laptops and the projector.
+- **Campus-Wi-Fi-safe rate limiting:** Login rate limiting counts **failed attempts only** (`250/min/IP` network safety net + `12/min/(IP + Team ID)` brute-force guard), so 50–70 teams can sign in together on shared campus Wi-Fi without hitting `429`. Bids still keep a `350ms` per-team WebSocket cooldown.
 
 ---
 
