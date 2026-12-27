@@ -177,7 +177,7 @@ export default function ParticipantConsole({
       if (nextProblems) setProblems(nextProblems);
       if (lot?.status === 'SOLD') {
         setSoldCelebration(lot);
-        if (lot.winningTeamId === team?.teamId) {
+        if (lot.winningTeamId === myMask || lot.winningTeamId === team?.teamId) {
           setSideTab('won');
           setExpandedWonId(lot.problemId);
         }
@@ -189,8 +189,12 @@ export default function ParticipantConsole({
     const onWalletUpdated = ({ team: updatedTeam }) => {
       if (updatedTeam) setTeam(updatedTeam);
     };
-    const onLotIgnored = ({ problemId, ignoredTeams }) => {
-      setActiveLot((prev) => (prev && prev.problemId === problemId ? { ...prev, ignoredTeams } : prev));
+    const onLotIgnored = ({ problemId, hasIgnored, ignoredTeams }) => {
+      setActiveLot((prev) =>
+        prev && prev.problemId === problemId
+          ? { ...prev, hasIgnored: Boolean(hasIgnored || ignoredTeams?.includes(team?.teamId)) }
+          : prev
+      );
     };
     const onConfigUpdated = ({ config: nextConfig }) => {
       if (nextConfig) {
@@ -257,8 +261,9 @@ export default function ParticipantConsole({
   const maxGold = config?.maxGoldPerTeam ?? 2;
 
   const isCappedOut = owned.total >= maxWon;
-  const isLeading = Boolean(activeLot && activeLot.leadingTeamId === team?.teamId);
-  const isIgnored = Boolean(activeLot && activeLot.ignoredTeams?.includes(team?.teamId));
+  const myMask = team?.maskedId || team?.teamId;
+  const isLeading = Boolean(activeLot && (activeLot.leadingTeamId === myMask || activeLot.leadingTeamId === team?.teamId));
+  const isIgnored = Boolean(activeLot && (activeLot.hasIgnored || activeLot.ignoredTeams?.includes(team?.teamId)));
   const isAwaitingConfirm = activeLot?.status === 'AWAITING_CONFIRMATION';
   const isSpectator = isCappedOut || isIgnored;
 
@@ -668,11 +673,11 @@ export default function ParticipantConsole({
                     </p>
                   ) : (
                     bidHistory.map((b, idx) => (
-                      <div key={b._id || `${b.teamId}-${b.amount}`} className={`flex items-center justify-between py-2.5 ${idx === 0 ? 'text-ink' : 'text-muted'}`}>
+                      <div key={b.id || b._id || `${b.teamId}-${b.amount}`} className={`flex items-center justify-between py-2.5 ${idx === 0 ? 'text-ink' : 'text-muted'}`}>
                         <div className="min-w-0 pr-3">
                           <p className="text-sm font-medium truncate">
-                            {b.teamName}
-                            {b.teamId === team?.teamId && <span className="ml-2 text-[11px] font-medium text-signal-green">You</span>}
+                            {b.teamId === myMask || b.teamId === team?.teamId ? 'Your team' : b.teamName}
+                            {(b.teamId === myMask || b.teamId === team?.teamId) && <span className="ml-2 text-[11px] font-medium text-signal-green">You</span>}
                           </p>
                           <p className="font-mono text-[11px] text-subtle">
                             {b.teamId} {b.incrementUsed > 0 ? `· +${b.incrementUsed}` : '· base'}
@@ -893,9 +898,9 @@ export default function ParticipantConsole({
 
       <SoldHammerOverlay
         lot={soldCelebration}
-        isWinner={Boolean(soldCelebration && soldCelebration.winningTeamId === team?.teamId)}
+        isWinner={Boolean(soldCelebration && (soldCelebration.winningTeamId === myMask || soldCelebration.winningTeamId === team?.teamId))}
         onClose={() => setSoldCelebration(null)}
-        durationMs={soldCelebration?.winningTeamId === team?.teamId ? 4400 : 3200}
+        durationMs={soldCelebration && (soldCelebration.winningTeamId === myMask || soldCelebration.winningTeamId === team?.teamId) ? 4400 : 3200}
       />
 
       {toast.text && (

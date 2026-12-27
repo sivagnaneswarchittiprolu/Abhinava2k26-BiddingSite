@@ -3,11 +3,10 @@
 {$DOMAIN:localhost} {
 	encode zstd gzip
 
-	# Security headers
+	# Remove proxy fingerprinting headers (Helmet already sets CSP/HSTS/XFO/nosniff)
 	header {
-		X-Content-Type-Options "nosniff"
-		X-Frame-Options "SAMEORIGIN"
-		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-Via
 	}
 
 	# Proxy REST API & Socket.IO (WebSocket upgrade handled automatically by Caddy)

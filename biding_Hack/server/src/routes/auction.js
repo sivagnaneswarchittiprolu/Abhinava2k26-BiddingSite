@@ -1,4 +1,5 @@
 import express from 'express';
+import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { getOrCreateConfig } from '../models/AuctionConfig.js';
 import { Problem } from '../models/Problem.js';
@@ -18,64 +19,93 @@ import {
   emitBidUpdated,
   emitLotIgnored,
 } from '../services/auctionBroadcaster.js';
-import { getSlabForBid, SLAB_PRESETS } from '../utils/bidSlabs.js';
+import { getSlabForBid } from '../utils/bidSlabs.js';
+import {
+  maskTeamId,
+  sanitizePublicConfig,
+  sanitizePublicBid,
+  sanitizePublicPresence,
+} from '../utils/privacy.js';
 
 const router = express.Router();
+
+const reserveRequestLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  keyGenerator: (req) => req.user?.teamId || req.ip,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests. Please wait a minute before requesting another statement.' },
+});
 
 router.use(requireAuth);
 
 router.get('/state', async (req, res) => {
   try {
+    const isParticipant = req.user.normalizedRole === 'PARTICIPANT';
     const [config, activeLotRaw, problems, team, myReserveRequests] = await Promise.all([
       getOrCreateConfig(),
       Problem.findOne({ status: { $in: ['LIVE', 'AWAITING_CONFIRMATION'] } }).lean(),
-      getPublicQueueSnapshot(),
+      getPublicQueueSnapshot({ maskIdentities: isParticipant }),
       Team.findOne({ teamId: req.user.teamId })
         .populate('wonProblems', WON_BRIEF_FIELDS)
         .exec(),
-      req.user.normalizedRole === 'PARTICIPANT'
+      isParticipant
         ? ReserveRequest.find({ teamId: req.user.teamId })
-            .select('problemId reason status reviewNote createdAt reviewedAt')
+            .select('-_id problemId reason status reviewNote createdAt reviewedAt')
             .sort({ createdAt: -1 })
             .limit(20)
             .lean()
         : Promise.resolve([]),
     ]);
 
-    const activeLot = sanitizePublicLot(activeLotRaw);
+    const activeLot = sanitizePublicLot(activeLotRaw, {
+      maskIdentities: isParticipant,
+      viewerTeamId: isParticipant ? req.user.teamId : null,
+    });
 
-    const [bidHistory, eligibility] = await Promise.all([
+    const [bidHistoryRaw, eligibility] = await Promise.all([
       activeLotRaw
         ? BidLog.find({ problem: activeLotRaw._id, undone: false })
+            .select('problemId teamId teamName amount incrementUsed createdAt')
             .sort({ createdAt: -1 })
             .limit(50)
             .lean()
         : Promise.resolve([]),
-      activeLotRaw
+      activeLotRaw && !isParticipant
         ? computeLotEligibility(activeLotRaw, config)
         : Promise.resolve(null),
     ]);
+
+    const bidHistory = bidHistoryRaw.map((b) =>
+      sanitizePublicBid(b, { maskIdentities: isParticipant })
+    );
 
     const activeSlab = activeLot
       ? getSlabForBid(activeLot.currentBid || activeLot.basePrice || config.baseBidAmount, config)
       : null;
 
+    const safeUser = team ? team.toSafeProfile() : null;
+    if (safeUser) {
+      delete safeUser._id;
+      if (isParticipant) {
+        safeUser.maskedId = maskTeamId(team.teamId);
+      }
+    }
+
+    const rawPresence = req.app.get('io')?.getPresencePayload?.() || { onlineTeamCount: 0 };
+
     return res.json({
       serverNow: Date.now(),
-      config,
-      slabPresets: Object.values(SLAB_PRESETS),
+      config: sanitizePublicConfig(config),
       activeLot,
       activeSlab,
       eligibility,
       bidHistory,
       problems,
       myReserveRequests,
-      user: team ? team.toSafeProfile() : null,
-      presence: req.app.get('io')?.getPresencePayload?.() || {
-        onlineTeamCount: 0,
-        onlineTeamIds: [],
-        totalSockets: 0,
-      },
+      user: safeUser,
+      presence: sanitizePublicPresence(rawPresence),
     });
   } catch (err) {
     console.error('[AUCTION] State error:', err);
@@ -88,7 +118,14 @@ router.post('/bid', requireRole('PARTICIPANT'), async (req, res) => {
     const { problemId } = req.body || {};
     const result = await placeBidAtomic({ teamId: req.user.teamId, problemId });
     emitBidUpdated(req.app.get('io'), result);
-    return res.json({ ...result, lot: sanitizePublicLot(result.lot) });
+    return res.json({
+      ok: true,
+      lot: sanitizePublicLot(result.lot, {
+        maskIdentities: true,
+        viewerTeamId: req.user.teamId,
+      }),
+      activeSlab: result.activeSlab,
+    });
   } catch (err) {
     if (err instanceof AuctionError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -103,7 +140,13 @@ router.post('/ignore', requireRole('PARTICIPANT'), async (req, res) => {
     const { problemId } = req.body || {};
     const result = await ignoreLotAtomic({ teamId: req.user.teamId, problemId });
     emitLotIgnored(req.app.get('io'), result);
-    return res.json({ ...result, lot: sanitizePublicLot(result.lot) });
+    return res.json({
+      ok: true,
+      lot: sanitizePublicLot(result.lot, {
+        maskIdentities: true,
+        viewerTeamId: req.user.teamId,
+      }),
+    });
   } catch (err) {
     if (err instanceof AuctionError) {
       return res.status(err.statusCode).json({ error: err.message, code: err.code });
@@ -114,11 +157,10 @@ router.post('/ignore', requireRole('PARTICIPANT'), async (req, res) => {
 });
 
 /**
- * Participant requests a specific Reserve Vault PS ID (from the shared Google Sheet)
- * to be reviewed and moved into the Active Pool by Admin/Auctioneer.
- * Does NOT expose any vault listing or locked scenario details.
+ * Participant requests a specific Reserve Vault PS ID (from the shared Google Sheet).
+ * Uses uniform error messages to prevent Reserve Vault PS ID enumeration.
  */
-router.post('/reserve-request', requireRole('PARTICIPANT'), async (req, res) => {
+router.post('/reserve-request', requireRole('PARTICIPANT'), reserveRequestLimiter, async (req, res) => {
   try {
     const problemId = String(req.body?.problemId || '').trim().toUpperCase();
     const reason = String(req.body?.reason || '').trim().slice(0, 240);
@@ -132,11 +174,11 @@ router.post('/reserve-request', requireRole('PARTICIPANT'), async (req, res) => 
     }
 
     const problem = await Problem.findOne({ problemId }).lean();
-    if (!problem) {
-      return res.status(404).json({ error: `No statement found matching ${problemId}. Check the PS ID in the sheet.` });
-    }
-    if (problem.pool !== 'RESERVE') {
-      return res.status(409).json({ error: `${problemId} is already in the Active Pool.` });
+    // Uniform response for missing or already-active IDs to prevent vault enumeration
+    if (!problem || problem.pool !== 'RESERVE') {
+      return res.status(400).json({
+        error: 'That PS ID is not eligible for a Reserve Vault request. Please double-check the sheet.',
+      });
     }
 
     const existing = await ReserveRequest.findOne({
@@ -177,7 +219,6 @@ router.post('/reserve-request', requireRole('PARTICIPANT'), async (req, res) => 
 
     return res.status(201).json({
       request: {
-        _id: created._id,
         problemId: created.problemId,
         reason: created.reason,
         status: created.status,

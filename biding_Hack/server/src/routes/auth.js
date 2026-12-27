@@ -5,6 +5,7 @@ import rateLimit from 'express-rate-limit';
 import { Team } from '../models/Team.js';
 import { requireAuth, signToken, normalizeRole } from '../middleware/auth.js';
 import { WON_BRIEF_FIELDS } from '../services/auctionBroadcaster.js';
+import { maskTeamId } from '../utils/privacy.js';
 
 const router = express.Router();
 
@@ -191,8 +192,10 @@ router.post('/login', ipFailedLimiter, teamFailedLimiter, async (req, res) => {
 
       setDeviceCookie(req, res, deviceId);
       const profile = claimed.toSafeProfile();
+      delete profile._id;
       profile.normalizedRole = normalizedRole;
-      req.app.get('io')?.to('role:ADMIN').emit('admin:team_updated', { team: profile });
+      profile.maskedId = maskTeamId(claimed.teamId);
+      req.app.get('io')?.to('role:ADMIN').emit('admin:team_updated', { team: claimed.toSafeProfile() });
 
       const token = signToken({ role: claimed.role, teamId: claimed.teamId, sid: sessionId });
       return res.json({ token, user: profile, deviceId });
@@ -259,6 +262,10 @@ router.get('/me', requireAuth, async (req, res) => {
     }
     const profile = team.toSafeProfile();
     profile.normalizedRole = normalizeRole(team.role);
+    if (profile.normalizedRole === 'PARTICIPANT') {
+      delete profile._id;
+      profile.maskedId = maskTeamId(team.teamId);
+    }
     return res.json({ user: profile });
   } catch (err) {
     console.error('[AUTH] /me error:', err);

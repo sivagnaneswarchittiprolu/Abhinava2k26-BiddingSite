@@ -45,7 +45,7 @@ export default function MasterDashboard({
     maxGoldPerTeam: 2,
     reserveBudgetGuard: true,
     difficultyBasePrices: { Gold: 500, Silver: 1000, Bronze: 1500 },
-    sheetUrl: 'https://docs.google.com/spreadsheets/d/14G6dT0nMNGeoGNBdZRwr9QxCHAqFZU9jG_WAtijsOvk/edit?gid=2002#gid=2002',
+    sheetUrl: '',
     autoPilotEnabled: false,
     interLotCooldownSeconds: 10,
     autoCloseOnAllIgnored: true,

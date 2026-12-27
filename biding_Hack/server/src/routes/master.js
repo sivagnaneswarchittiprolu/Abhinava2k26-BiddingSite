@@ -35,6 +35,10 @@ import {
   emitLotLive,
   emitLotAwaitingConfirmation,
   emitLotClosed,
+  emitLotResumed,
+  emitBidUndone,
+  emitQueueUpdated,
+  emitConfigUpdated,
 } from '../services/auctionBroadcaster.js';
 
 const router = express.Router();
@@ -79,7 +83,7 @@ router.get('/state', async (req, res) => {
       getOrCreateConfig(),
       getAdminCatalogSnapshot(),
       Team.find({ role: 'PARTICIPANT' })
-        .select('teamId teamName leadName email phone isVerified verifiedBy verifiedAt totalBudget spentBudget lockedBudget wonProblems')
+        .select('teamId teamName leadName email phone isVerified verifiedBy verifiedAt totalBudget spentBudget lockedBudget wonProblems activeSessionId')
         .populate('wonProblems', 'problemId displayName difficulty basePrice winningBid domainTag setLabel')
         .sort({ teamId: 1 })
         .lean(),
@@ -91,11 +95,16 @@ router.get('/state', async (req, res) => {
         .lean(),
     ]);
 
+    const safeTeams = teams.map(({ activeSessionId, ...rest }) => ({
+      ...rest,
+      hasActiveSession: Boolean(activeSessionId),
+    }));
+
     return res.json({
       config,
       slabPresets: Object.values(SLAB_PRESETS),
       problems,
-      teams,
+      teams: safeTeams,
       auditLogs,
       reserveRequests: reserveRequests.map((r) => ({
         _id: r._id,
@@ -200,7 +209,7 @@ router.post('/sync-google-sheet', requireSuperAdmin, async (req, res) => {
       getPublicQueueSnapshot(),
     ]);
 
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
 
     const activeCount = adminProblems.filter((p) => p.pool !== 'RESERVE').length;
     const reserveCount = adminProblems.filter((p) => p.pool === 'RESERVE').length;
@@ -252,7 +261,7 @@ router.post('/problems/:problemId/pool', requireSuperAdmin, async (req, res) => 
       getAdminCatalogSnapshot(),
       getPublicQueueSnapshot(),
     ]);
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
 
     await recordAudit({
       actorId: req.user.teamId,
@@ -343,7 +352,7 @@ router.post('/reserve-requests/:requestId/review', async (req, res) => {
       );
 
       const publicProblems = await getPublicQueueSnapshot();
-      io?.emit('queue:updated', { problems: publicProblems });
+      await emitQueueUpdated(io, publicProblems);
     }
 
     request.status = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
@@ -482,7 +491,7 @@ router.post('/problems/queue', requireSuperAdmin, async (req, res) => {
       getAdminCatalogSnapshot(),
       getPublicQueueSnapshot(),
     ]);
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
 
     await recordAudit({
       actorId: req.user.teamId,
@@ -516,7 +525,7 @@ router.put('/problems/reorder', requireSuperAdmin, async (req, res) => {
       getAdminCatalogSnapshot(),
       getPublicQueueSnapshot(),
     ]);
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
     return res.json({ problems: adminProblems });
   } catch (err) {
     console.error('[MASTER] Reorder error:', err);
@@ -539,7 +548,7 @@ router.delete('/problems/:problemId', requireSuperAdmin, async (req, res) => {
       getAdminCatalogSnapshot(),
       getPublicQueueSnapshot(),
     ]);
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,
@@ -675,7 +684,7 @@ router.put('/config', requireSuperAdmin, async (req, res) => {
       req.app.get('io')?.emit('wallets:reset', { totalBudget: config.totalBudget });
     }
 
-    req.app.get('io')?.emit('config:updated', { config: config.toObject() });
+    emitConfigUpdated(req.app.get('io'), config);
 
     await recordAudit({
       actorId: req.user.teamId,
@@ -721,7 +730,7 @@ router.post('/autopilot', async (req, res) => {
     }
     await config.save();
 
-    req.app.get('io')?.emit('config:updated', { config: config.toObject() });
+    emitConfigUpdated(req.app.get('io'), config);
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,
@@ -1121,13 +1130,7 @@ router.post('/lot/resume-from-confirmation', async (req, res) => {
     const result = await resumeLotFromConfirmationAtomic({ problemId, extraSeconds });
     const publicProblems = await getPublicQueueSnapshot();
     const io = req.app.get('io');
-    io?.emit('lot:resumed_from_confirmation', {
-      lot: result.lot,
-      config: result.config,
-      eligibility: result.eligibility,
-      problems: publicProblems,
-      serverNow: Date.now(),
-    });
+    await emitLotResumed(io, result);
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,
@@ -1180,13 +1183,7 @@ router.post('/lot/undo-bid', async (req, res) => {
   try {
     const result = await undoLastBidAtomic();
     const io = req.app.get('io');
-    io?.emit('lot:bid_undone', {
-      lot: result.lot,
-      undoneBid: result.undoneBid,
-      bidHistory: result.bidHistory,
-      eligibility: result.eligibility,
-      serverNow: Date.now(),
-    });
+    emitBidUndone(io, result);
     if (result.refundedTeam) {
       io?.to(`team:${result.refundedTeam.teamId}`).emit('team:wallet_updated', { team: result.refundedTeam });
       io?.to('role:ADMIN').emit('admin:team_updated', { team: result.refundedTeam });
@@ -1223,7 +1220,7 @@ router.post('/lot/reopen', requireSuperAdmin, async (req, res) => {
       getPublicQueueSnapshot(),
     ]);
     const io = req.app.get('io');
-    io?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(io, publicProblems);
     if (result.refundedTeam) {
       io?.to(`team:${result.refundedTeam.teamId}`).emit('team:wallet_updated', { team: result.refundedTeam });
       io?.to('role:ADMIN').emit('admin:team_updated', { team: result.refundedTeam });
@@ -1254,7 +1251,7 @@ router.post('/lots/requeue-unsold', requireSuperAdmin, async (req, res) => {
       getAdminCatalogSnapshot(),
       getPublicQueueSnapshot(),
     ]);
-    req.app.get('io')?.emit('queue:updated', { problems: publicProblems });
+    await emitQueueUpdated(req.app.get('io'), publicProblems);
     await recordAudit({
       actorId: req.user.teamId,
       actorRole: req.user.normalizedRole,

@@ -23,7 +23,7 @@ const corsOptions = {
     if (ALLOWED_ORIGINS.includes('*') || ALLOWED_ORIGINS.includes(normalized)) {
       return callback(null, true);
     }
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
+    return callback(new Error('Origin not allowed.'));
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -42,29 +42,27 @@ app.options('*', cors(corsOptions));
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(express.json({ limit: '5mb' }));
 
-// Liveness & readiness probes
+// Liveness & readiness probes (minimal payload, no internal topology)
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'abhinava-hackbid', timestamp: Date.now() });
+  res.json({ ok: true });
 });
 
 app.get('/api/health/ready', async (_req, res) => {
   const dbOk = await pingDB();
-  res.status(dbOk ? 200 : 503).json({
-    ok: dbOk,
-    db: dbOk ? 'connected' : 'disconnected',
-    timestamp: Date.now(),
-  });
+  res.status(dbOk ? 200 : 503).json({ ok: dbOk });
 });
 
 app.use('/api/auth', authRoutes);
 app.use('/api/master', masterRoutes);
 app.use('/api/auction', auctionRoutes);
 
-// Global error handler (preserves real HTTP status codes)
+// Global error handler (never expose internal stack traces or DB error strings on 5xx)
 app.use((err, _req, res, _next) => {
   console.error('[SERVER] Unhandled error:', err);
   const status = err.statusCode || err.status || (err.name === 'MulterError' ? 400 : 500);
-  res.status(status).json({ error: err.message || 'Internal server error.' });
+  const safeMessage =
+    status >= 500 ? 'Internal server error.' : err.message || 'Bad request.';
+  res.status(status).json({ error: safeMessage });
 });
 
 let ioInstance = null;
