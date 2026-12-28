@@ -191,12 +191,15 @@ export default function TeamsTab({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-muted mb-1">Team ID (auto if blank)</label>
+                <label className="block text-[11px] text-muted mb-1">Email or Team ID (auto if blank)</label>
                 <input
                   type="text"
-                  placeholder="TEAM_071"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="leader@email.com or TEAM_071"
                   value={regForm.teamId}
-                  onChange={(e) => setRegForm({ ...regForm, teamId: e.target.value.toUpperCase() })}
+                  onChange={(e) => setRegForm({ ...regForm, teamId: e.target.value })}
                   className="input-field w-full px-3 py-2 font-mono text-xs"
                 />
               </div>

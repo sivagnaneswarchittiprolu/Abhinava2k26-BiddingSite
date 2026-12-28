@@ -163,7 +163,7 @@ export default function LoginScreen({ onSuccess, notice = '' }) {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="teamId" className="block text-xs font-medium text-muted">
-                Team or Role ID
+                Email, Team ID, or Role ID
               </label>
               <input
                 id="teamId"
@@ -171,16 +171,19 @@ export default function LoginScreen({ onSuccess, notice = '' }) {
                 required
                 autoFocus
                 autoComplete="username"
-                placeholder="TEAM_001"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="leader@email.com or TEAM_001"
                 value={teamId}
-                onChange={(e) => setTeamId(e.target.value.toUpperCase())}
+                onChange={(e) => setTeamId(e.target.value)}
                 className="input-field w-full px-3.5 py-2.5 text-sm font-mono tracking-wide"
               />
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="passcode" className="block text-xs font-medium text-muted">
-                Passcode
+                Password (Team Name)
               </label>
               <div className="relative">
                 <input
