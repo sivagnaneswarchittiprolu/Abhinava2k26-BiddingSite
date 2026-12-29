@@ -27,7 +27,7 @@ Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vi
 During **Abhinava**, every participating team claims its hackathon problem statement through a **live, real-time auction**. Instead of static Google Forms or manual spreadsheets, **HackBid** delivers a fast, fair, auditorium-ready bidding arena engineered for **50–70+ teams (~200–280 concurrent participants)**.
 
 - **Single-round auction:** Verified teams start with **`20,000` credits** and must **win at least 2** problem statements (**max 3**, with **min 1 Gold / max 2 Gold**).
-- **Structured Active Pool & Reserve Vault:** `300` problem statements synced from the official Google Sheet (`160 Active Pool` visible to participants + `140 Reserve Vault` hidden until admin-approved via team request).
+- **Structured Active Pool & Reserve Vault:** `315` problem statements synced from the official Google Sheet (`179+ Active Pool` including `15` expanded AI lots + `Reserve Vault` hidden until admin-approved via team request).
 - **Inverted base prices:** Harder statements open cheaper (**Gold `500`**, **Silver `1,000`**, **Bronze `1,500`**) so teams can weigh challenge vs. backup cost.
 - **Hidden full briefs until won:** During bidding, only the **PS ID, Display Name, Set, Difficulty, Domain, and Base Price** are shown. The full **real-world scenario, research gap, and evaluation baseline** unlock privately on the winning team's **Won** tab.
 - **IPL-style tiered bid slabs:** Increments automatically escalate across 6 smooth tiers from `+50` up to `+1,000`.
@@ -60,7 +60,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 - **Auctioneer confirmation gate** (`AWAITING_CONFIRMATION`) before any lot is finalized as `SOLD`.
 - **Auto-Pilot mode** with DB-persisted inter-lot cooldown countdown (`nextLotAt`) and **early auto-close** when all eligible bidders pass or run short on purse.
 - **Accelerated Round:** Re-queue all `UNSOLD` lots with an optional percentage discount on their base bid.
-- **Undo Last Bid & Re-open Closed Lot** with instant atomic purse refunds and full audit logging.
+- **Undo Last Bid & Re-open Closed Lot (`Reopen`):** Atomic purse refunds, removal from the team's `Won` tab, and full audit logging (`MASTER` role).
 
 ### Organizer Studio (Admin Dashboard)
 - **Team Registration & Verification Desk:** Register teams directly at check-in, auto-generate passcodes (with one-click copy & CSV export), toggle **Verified / Pending**, reset lost passcodes, or bulk import via CSV. Unverified teams are blocked from both **login** and **bidding**.
@@ -69,6 +69,10 @@ During **Abhinava**, every participating team claims its hackathon problem state
 - **Visual Slab Editor & Simulator:** Switch between presets or customize every slab and preview the exact bid sequence before locking rules.
 - **Role-Based Access Control:** `SUPER_ADMIN` (`MASTER`), `AUCTIONEER`, `DISPLAY` (`STAGE`), and `PARTICIPANT`.
 - **Live Ops Telemetry & Safe Exports:** Track online teams, verified counts, bidder eligibility, audit logs, and download **Excel formula-safe** Final Allocations & Bid History CSVs.
+- **Privacy & Security Hardening:**
+  - **HMAC-SHA256 bidder masking** (`BID-XXXXXX` / `Bidder XXXXXX`) on participant APIs & WebSockets so rival team names, IDs, and pass lists are never exposed (each team sees **"You"** for its own bids/wins; admins & `/stage` retain real names).
+  - **Role-scoped Socket.IO broadcasts** ensure locked problem briefs, `sheetUrl`, `onlineTeamIds`, `ignoredTeams`, and raw MongoDB `_id`s are never sent to participants (and no Google Sheet ID is bundled in client JS).
+  - **Anti-enumeration & edge hardening:** Uniform `400` error + `10/min/team` rate limit on Reserve Vault requests; Nginx blocks dotfiles and `.map`/`.env`/`.pem`/`.key`/`.sql`/`.bak`/`.log`/`.csv` with `404` (`server_tokens off;`); Caddy strips `Server` and deduplicates security headers; minimal `{"ok":true}` health probes.
 
 ### Participant Arena & Auditorium Stage View
 - **Matte Broadcast UI:** High-contrast warm charcoal & brass design with **Space Grotesk + Inter + IBM Plex Mono** (`tabular-nums`).
@@ -79,7 +83,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 
 ## How to Bid (Participant Guide)
 
-1. **Log in (strict 1-team / 1-device rule):** Open https://65-2-37-145.sslip.io and sign in with your verified **Team ID** and **Passcode**. Only **one active login per team** and **one login per device** are allowed — teammates trying to log in elsewhere see a friendly message. If your phone dies or you closed the tab without logging out, visit the ISTE desk to reset your session. Unverified teams must check in at the organizer desk first.
+1. **Log in (email or Team ID · strict 1-team / 1-device rule):** Open https://iste.vishnu.edu.in/bidding and sign in with your verified **Team Leader Email** (lowercase/case-insensitive, `autoCapitalize` off) or **Team ID** and your **Password (Team Name)**. Only **one active login per team** and **one login per device** are allowed — teammates trying to log in elsewhere see a friendly message. If your phone dies or you closed the tab without logging out, visit the ISTE desk to reset your session. Unverified teams must check in at the organizer desk first.
 2. **Track your purse & quota:** Your top bar shows your **`20,000`-credit** starting purse split into **Available**, **Locked** (highest live bid), and **Spent**, plus your ownership targets (**2 mandatory / 3 max**, **1 Gold min / 2 Gold max**).
 3. **Preview what's live & coming up:** Open the **Queue** tab to search upcoming **Active Pool** statements by ID, name, set, domain, or difficulty (`Gold`, `Silver`, `Bronze`). Only metadata is shown during bidding—full **real-world scenarios, research gaps, and evaluation baselines** unlock on your **Won** tab right after you win.
 4. **Place a bid:** When a lot is live, click **Open bid · \<amount\>** (first bid) or **Place bid · \<amount\>**, or press **`Space` / `B`**. Increments scale automatically by the current bid slab. Bids within the last `8s` reset the `15s` timer back to `8s` (anti-snipe protection).
@@ -93,8 +97,6 @@ During **Abhinava**, every participating team claims its hackathon problem state
 - **Mandatory reserve guard (tier-aware):** When bidding on **Gold** first, the app reserves **`1,500` credits** (Bronze base — max cap `18,500`, stopping at `17,550` on the `+1,000` slab) so you can still bid on Gold, Silver, or Bronze for your 2nd pick. When bidding on **Silver or Bronze** first (or while you still owe a mandatory Gold), it reserves **`500` credits** (Gold base — max cap `19,500`).
 - **Hard caps:** You cannot bid on a 4th statement, a 3rd Gold statement, or a non-Gold statement in your final slot if you still hold `0` Gold.
 - **Cooldown:** A short `350ms` cooldown applies per team between bids to prevent accidental double-taps.
-
----
 
 ---
 
@@ -205,6 +207,7 @@ docker compose -f docker-compose.yml -f docker-compose.scale.yml up -d --build
 | `DISPLAY` | `STAGE` | Read-only `/stage` auditorium broadcast view |
 | `PARTICIPANT` | `TEAM_XXX` | Bid/pass on live lots once verified (`isVerified: true`) |
 
+- **Email or Team ID logins:** Participant usernames accept either Team Leader emails (stored uppercase, matched case-insensitively with natural lowercase input in the UI) or `TEAM_XXX` IDs.
 - **Verification & single-session rules:** Unverified teams receive `403 TEAM_NOT_VERIFIED`. Participant accounts enforce **one active login per team** (`409 TEAM_ALREADY_LOGGED_IN`) and **one active login per device** (`409 DEVICE_ALREADY_LOGGED_IN`, backed by an `HttpOnly` device cookie + client device ID + MongoDB partial unique index). Organizers can force-logout a stuck team anytime via the **Reset session** button in the **Teams** tab (also triggered automatically on passcode reset, unverify, or delete). Admin/Auctioneer/Stage accounts stay flexible for backup laptops and the projector.
 - **Campus-Wi-Fi-safe rate limiting:** Login rate limiting counts **failed attempts only** (`250/min/IP` network safety net + `12/min/(IP + Team ID)` brute-force guard), so 50–70 teams can sign in together on shared campus Wi-Fi without hitting `429`. Bids still keep a `350ms` per-team WebSocket cooldown.
 
@@ -289,7 +292,7 @@ hackbid/
             ├── services/          # auctionTransactions.js, auctionBroadcaster.js
             ├── socket/index.js
             ├── scripts/           # seed.js, syncSheet.js, loadTest.js
-            └── utils/             # bidSlabs.js, ownershipRules.js, googleSheetParser.js, csv.js, pdfProblemParser.js
+            └── utils/             # bidSlabs.js, ownershipRules.js, googleSheetParser.js, privacy.js, csv.js, pdfProblemParser.js
 ```
 
 ---
@@ -297,7 +300,7 @@ hackbid/
 ## Hackathon Game-Day Checklist
 
 - [ ] **T-24h:** Clear test teams, register & verify real Abhinava teams with unique passcodes (do **not** use a shared password live).
-- [ ] **T-2h:** Sync final problem statements from Google Sheet (or upload PDF/CSV), verify `160 ACTIVE / 140 RESERVE`, `15s` timer, `20,000`-credit purse & 6-tier slabs, click **Lock rules**.
+- [ ] **T-2h:** Sync final problem statements from Google Sheet (or upload PDF/CSV — non-destructive for `SOLD`/`LIVE`/`UNSOLD` lots), verify Active Pool vs. Reserve Vault counts, `15s` timer, `20,000`-credit purse & 6-tier slabs, click **Lock rules**.
 - [ ] **T-15m:** Open `/stage` on the auditorium projector (`STAGE` role) and run 1 throwaway warmup lot.
 - [ ] **During event:** Download **Final Allocations CSV** every 10 lots as an offline snapshot.
 - [ ] **T+15m:** Export both CSVs + MongoDB dump, then terminate cloud compute to stop billing.
