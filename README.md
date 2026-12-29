@@ -16,9 +16,9 @@ Built for **Abhinava** by the **ISTE Student Chapter, VIT Bhimavaram** ([iste.vi
 </div>
 
 ### Live Deployment
-- **Auction Arena (Participants & Admins):** https://65-2-37-145.sslip.io
-- **Auditorium Projector View:** https://65-2-37-145.sslip.io/stage
-- **API Readiness Probe:** https://65-2-37-145.sslip.io/api/health/ready
+- **Auction Arena (Participants & Admins):** https://iste.vishnu.edu.in/bidding
+- **Auditorium Projector View:** https://iste.vishnu.edu.in/bidding/stage
+- **API Readiness Probe:** https://iste.vishnu.edu.in/bidding/api/health/ready
 
 ---
 
