@@ -42,6 +42,7 @@ During **Abhinava**, every participating team claims its hackathon problem state
 - [How to Bid (Participant Guide)](#how-to-bid-participant-guide)
 - [IPL-Style Bid Increment Slabs](#ipl-style-bid-increment-slabs)
 - [Architecture](#architecture)
+- [Network Security & Hardening](#network-security--hardening)
 - [Quick Start (Local Development)](#quick-start-local-development)
 - [Run with Docker Compose](#run-with-docker-compose)
 - [Roles & Verification Flow](#roles--verification-flow)
@@ -142,6 +143,57 @@ flowchart LR
     S <--> DB
     S -.->|multi-replica| R
 ```
+
+---
+
+## Network Security & Hardening
+
+Defense-in-depth across every network boundary — from the AWS firewall down to individual WebSocket rooms:
+
+```mermaid
+flowchart LR
+    I["Public Internet<br/>(HTTPS / WSS / HTTP/3)"] -->|TCP 80, TCP/UDP 443 ONLY| SG["AWS Security Group<br/>(TCP 22 CLOSED · 27017 CLOSED · 5000 CLOSED)"]
+    SG --> C["Caddy Edge Proxy<br/>(TLS + Let's Encrypt · strips Server)"]
+    subgraph Net["Private Docker Bridge Network (No Public Ports)"]
+        N["Nginx (server_tokens off)<br/>404 on /.env, /.git, *.map, *.csv"]
+        S["Node.js / Express / Socket.IO<br/>(non-root appuser · trust proxy=1)"]
+        M[("MongoDB 7 (rs0)<br/>Internal only · no public port")]
+    end
+    C -->|/api/* & /socket.io/*| S
+    C -->|SPA assets| N
+    S -->|ACID tx| M
+```
+
+| Layer | Control Implemented | File / Location |
+| :--- | :--- | :--- |
+| **Cloud Firewall (AWS SG)** | Only `tcp/80`, `tcp/443`, and `udp/443` (HTTP/3) open publicly. **MongoDB (`27017`), Node (`5000`), and Nginx (`80`) have zero public ports** (`ports: !reset []`). | [docker-compose.prod.yml](biding_Hack/docker-compose.prod.yml) |
+| **SSH & Host Access** | `tcp/22` stays **closed** by default; temporary deploys use short-lived **60s EC2 Instance Connect** keys + `aws sso login` and revoke the rule immediately after. `IMDSv2` enforced (hop limit `2`) + encrypted `gp3` EBS volume. | AWS EC2 / Ops workflow |
+| **Transport Encryption (TLS)** | Automatic **HTTPS / WSS** via Caddy + Let's Encrypt (with HSTS `max-age=31536000`). Official domain `https://iste.vishnu.edu.in/bidding` uses a clean **`302` redirect** (no iframe/proxy weakening cookies or WebSockets). | [Caddyfile](biding_Hack/Caddyfile) |
+| **Edge & Proxy Hardening** | Caddy deduplicates headers and strips upstream `Server` *(note: Caddy appends its own `Via: 1.1 Caddy`)*. Nginx sets `server_tokens off;` and returns **`404`** for dotfiles (`/.env`, `/.git`), `*.map`, `*.env`, `*.pem`, `*.key`, `*.sql`, `*.bak`, `*.log`, and `*.csv`. | [Caddyfile](biding_Hack/Caddyfile), [client/nginx.conf](biding_Hack/client/nginx.conf) |
+| **HTTP Security Headers & CORS** | `helmet()` enables CSP, HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, and disables `X-Powered-By`. CORS strictly allow-lists `CLIENT_ORIGIN` (`https://${DOMAIN}`) and returns a generic `'Origin not allowed.'` error on rejection. | [server/src/index.js](biding_Hack/server/src/index.js) |
+| **Rate Limiting & Anti-Spam** | Campus-Wi-Fi-safe failed-attempt login limits (`250/min/IP` + `12/min/(IP + Team ID)` with `skipSuccessfulRequests: true`), `10/min/team` on `/api/auction/reserve-request`, and **`350ms` per-team WebSocket bid cooldown**. | [auth.js](biding_Hack/server/src/routes/auth.js), [auction.js](biding_Hack/server/src/routes/auction.js), [socket/index.js](biding_Hack/server/src/socket/index.js) |
+| **Session & Device Security** | Fail-fast `JWT_SECRET` in production; JWT-verified Socket.IO handshakes; `bcrypt`-hashed passcodes (never returned); `HttpOnly; Secure; SameSite=Lax` device cookie + MongoDB partial unique index enforcing **1 login/team & 1 login/device**. | [middleware/auth.js](biding_Hack/server/src/middleware/auth.js), [models/Team.js](biding_Hack/server/src/models/Team.js) |
+| **Zero Data Leakage** | Role-scoped WebSocket rooms (`role:PARTICIPANT` vs `role:ADMIN`/`DISPLAY`), **HMAC-SHA256 bidder masking** (`BID-XXXXXX`), allow-listed `sanitizePublicConfig()` & `sanitizePublicLot()` (strips `sheetUrl`, `onlineTeamIds`, `ignoredTeams`, raw `_id`, and locked briefs), uniform `400` anti-enumeration error on Reserve Vault requests, generic `5xx` error responses, minimal `{"ok":true}` health probes, and zero Sheet IDs in the client JS bundle. | [utils/privacy.js](biding_Hack/server/src/utils/privacy.js), [auctionBroadcaster.js](biding_Hack/server/src/services/auctionBroadcaster.js) |
+| **Container Isolation** | Server runs as **non-root `appuser`** inside Alpine Linux with per-container RAM caps (`mongo: 900M`, `server: 512M`, `client: 128M`). | [server/Dockerfile](biding_Hack/server/Dockerfile), [docker-compose.prod.yml](biding_Hack/docker-compose.prod.yml) |
+
+### Quick Security Smoke Checks
+```bash
+# Health probe returns minimal payload (no DB/service metadata)
+curl -s https://65-2-37-145.sslip.io/api/health/ready
+# Expected: {"ok":true}
+
+# Sensitive paths & source maps return 404 (not 200 index.html)
+for p in /.env /.git/config /assets/test.js.map; do
+  echo "$p -> $(curl -s -o /dev/null -w '%{http_code}' https://65-2-37-145.sslip.io$p)"
+done
+
+# Unauthenticated API endpoints return 401
+curl -s -o /dev/null -w '%{http_code}\n' https://65-2-37-145.sslip.io/api/master/state
+curl -s -o /dev/null -w '%{http_code}\n' https://65-2-37-145.sslip.io/api/auction/state
+```
+
+### Reporting Security Notes
+If you discover a vulnerability or leakage, please report it privately to the **ISTE VITB** organizing team rather than opening a public issue containing exploit details or credentials.
 
 ---
 
